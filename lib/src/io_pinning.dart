@@ -12,6 +12,11 @@ import 'spki.dart';
 /// connection and accepts it only when the leaf's SPKI matches a pin and the
 /// leaf is within its validity dates. Requests to hosts that are not pinned
 /// go through a normal [HttpClient] with the system's trust store.
+///
+/// Redirects are followed here, one hop at a time, so that every hop is
+/// routed again: a redirect from an unpinned host into a pinned one is
+/// pin-checked, and one from a pinned host to an unpinned one gets normal
+/// validation.
 class IoPinnedClient extends http.BaseClient {
   IoPinnedClient(
     this._pins, {
@@ -34,9 +39,9 @@ class IoPinnedClient extends http.BaseClient {
   late final IOClient _pinned;
   late final IOClient _plain;
 
-  /// The last mismatch per host, turned into a [PinMismatchException] when
-  /// the request fails.
-  final _mismatches = <String, List<String>>{};
+  /// The latest failed check per host, with when it happened. A failed
+  /// request to that host that started before it is a pin mismatch.
+  final _mismatches = <String, (DateTime, List<String>)>{};
 
   bool _check(X509Certificate cert, String host, int port) {
     final presented = <String>[];
@@ -54,9 +59,10 @@ class IoPinnedClient extends http.BaseClient {
       matched = false;
     }
     if (!matched) {
-      _mismatches[host.toLowerCase()] = presented;
+      _mismatches[host.toLowerCase()] = (DateTime.now(), presented);
     }
-    _onPinCheck?.call(
+    reportPinCheck(
+      _onPinCheck,
       PinCheck(
         host: host,
         port: port,
@@ -70,20 +76,58 @@ class IoPinnedClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final follow =
+        request.followRedirects &&
+        (request.method == 'GET' || request.method == 'HEAD');
+    final body = await request.finalize().toBytes();
+    var url = request.url;
+    for (var hops = 0; ; hops++) {
+      final hop = http.Request(request.method, url)
+        ..headers.addAll(request.headers)
+        ..followRedirects = false
+        ..persistentConnection = request.persistentConnection;
+      if (body.isNotEmpty) hop.bodyBytes = body;
+      final response = await _sendOne(hop);
+      final location = response.headers['location'];
+      if (!follow || !_isRedirect(response.statusCode) || location == null) {
+        return response;
+      }
+      await response.stream.drain<void>();
+      if (hops >= request.maxRedirects) {
+        throw http.ClientException('Redirect limit exceeded', request.url);
+      }
+      url = url.resolve(location);
+      if (url.isScheme('http') && _pins.isPinned(url.host)) {
+        throw http.ClientException(
+          'Redirect to a pinned host over plain http',
+          url,
+        );
+      }
+    }
+  }
+
+  static bool _isRedirect(int status) =>
+      status == 301 ||
+      status == 302 ||
+      status == 303 ||
+      status == 307 ||
+      status == 308;
+
+  Future<http.StreamedResponse> _sendOne(http.Request request) async {
     final host = request.url.host.toLowerCase();
     if (!request.url.isScheme('https') || !_pins.isPinned(host)) {
       return _plain.send(request);
     }
-    _mismatches.remove(host);
+    final started = DateTime.now();
     try {
       return await _pinned.send(request);
     } on Exception {
       // IOClient passes HandshakeException through unwrapped.
-      final presented = _mismatches.remove(host);
-      if (presented != null) {
+      final failure = _mismatches[host];
+      if (failure != null && !failure.$1.isBefore(started)) {
         throw PinMismatchException(
           host: host,
-          presentedPins: presented,
+          presentedPins: failure.$2,
           uri: request.url,
         );
       }

@@ -13,7 +13,9 @@ http.Client cupertinoPinnedClient(PinSet pins, {PinCheckCallback? onPinCheck}) {
   const performDefault = NSURLSessionAuthChallengeDisposition
       .NSURLSessionAuthChallengePerformDefaultHandling;
   return CupertinoClient.fromSessionConfiguration(
-    URLSessionConfiguration.defaultSessionConfiguration(),
+    // Ephemeral: its own in-memory cache, cookie store and TLS session
+    // cache, so nothing stored by an unpinned client is served here.
+    URLSessionConfiguration.ephemeralSessionConfiguration(),
     onChallenge: (session, task, challenge) {
       final space = challenge.protectionSpace;
       if (space.authenticationMethod != NSURLAuthenticationMethodServerTrust ||
@@ -39,7 +41,8 @@ http.Client cupertinoPinnedClient(PinSet pins, {PinCheckCallback? onPinCheck}) {
         }
       }
       final matched = presented.any(hostPins.contains);
-      onPinCheck?.call(
+      reportPinCheck(
+        onPinCheck,
         PinCheck(
           host: space.host,
           port: space.port,

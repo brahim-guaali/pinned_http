@@ -130,26 +130,64 @@ void main() {
     // localhost is not pinned here, so the self-signed cert is rejected by
     // the system trust store, not by a pin.
     final c = client([leaf, backup], host: 'api.example.com');
-    await expectLater(
-      c.get(url),
-      throwsA(isA<HandshakeException>()),
-    );
+    await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
     expect(checks, isEmpty);
     c.close();
   });
 
-  test('http:// URLs are never sent through the pinned stack', () async {
-    final plain = await HttpServer.bind('localhost', 0);
-    plain.listen(
-      (r) => r.response
-        ..write('plain')
-        ..close(),
-    );
+  test(
+    'a redirect from an unpinned host into a pinned host is pin-checked',
+    () async {
+      final redirector = await HttpServer.bind('127.0.0.1', 0);
+      redirector.listen((r) {
+        r.response
+          ..statusCode = 302
+          ..headers.set('location', url.toString())
+          ..close();
+      });
+      final c = client([unknownPin, backup]);
+      await expectLater(
+        c.get(Uri.parse('http://127.0.0.1:${redirector.port}/')),
+        throwsA(isA<PinMismatchException>()),
+      );
+      expect(checks.single.host, 'localhost');
+      final ok = client([leaf, backup]);
+      final r = await ok.get(Uri.parse('http://127.0.0.1:${redirector.port}/'));
+      expect(r.body, 'ok');
+      c.close();
+      ok.close();
+      await redirector.close(force: true);
+    },
+  );
+
+  test('plain http to a pinned host is refused', () async {
     final c = client([leaf, backup]);
-    final r = await c.get(Uri.parse('http://localhost:${plain.port}/'));
-    expect(r.body, 'plain');
-    expect(checks, isEmpty);
+    expect(
+      () => c.get(Uri.parse('http://localhost:${server.port}/')),
+      throwsA(isA<http.ClientException>()),
+    );
     c.close();
-    await plain.close(force: true);
+  });
+
+  test('a throwing onPinCheck does not change the outcome', () async {
+    final c = PinnedClient(
+      pins: {
+        'localhost': [leaf, backup],
+      },
+      onPinCheck: (_) => throw StateError('logging bug'),
+      useDartIo: true,
+    );
+    expect((await c.get(url)).body, 'ok');
+    c.close();
+  });
+
+  test('concurrent mismatches all surface as PinMismatchException', () async {
+    final c = client([unknownPin, backup]);
+    final results = await Future.wait([
+      for (var i = 0; i < 6; i++)
+        c.get(url).then<Object>((r) => r).catchError((Object e) => e),
+    ]);
+    expect(results, everyElement(isA<PinMismatchException>()));
+    c.close();
   });
 }

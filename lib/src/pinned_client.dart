@@ -22,7 +22,8 @@ import 'platform_stub.dart' if (dart.library.io) 'platform_io.dart';
 ///   a pin; certificate authorities are not consulted for pinned hosts.
 ///
 /// Hosts that are not in [pins] are not pinned: they get normal certificate
-/// validation. A request to a pinned host whose certificate does not match
+/// validation. Plain `http://` requests to a pinned host are refused, and
+/// redirects are checked hop by hop. A request to a pinned host whose certificate does not match
 /// fails with a [PinMismatchException].
 class PinnedClient extends http.BaseClient {
   PinnedClient({
@@ -49,8 +50,15 @@ class PinnedClient extends http.BaseClient {
   final http.Client _inner;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      _inner.send(request);
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (request.url.isScheme('http') && pins.isPinned(request.url.host)) {
+      throw http.ClientException(
+        'Refusing plain http to a pinned host; use https',
+        request.url,
+      );
+    }
+    return _inner.send(request);
+  }
 
   @override
   void close() => _inner.close();

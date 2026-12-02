@@ -41,6 +41,14 @@ class PinSet {
       if (h.isEmpty || h.contains('/') || h.contains(':')) {
         throw ArgumentError.value(host, 'pins', 'is not a host name');
       }
+      if (h.codeUnits.any((c) => c > 0x7e || c <= 0x20)) {
+        throw ArgumentError.value(
+          host,
+          'pins',
+          'must be ASCII: write internationalized names in punycode '
+              '(xn--...)',
+        );
+      }
       if (h.contains('*') &&
           (!h.startsWith('*.') ||
               h.substring(2).contains('*') ||
@@ -57,11 +65,10 @@ class PinSet {
         set.add(pin);
       }
       if (set.length < 2) {
-        throw ArgumentError.value(
-          list,
-          'pins["$host"]',
-          'needs at least two different pins: the current key and a backup '
-              'key. See "Backup pins" in the README',
+        throw ArgumentError(
+          'pins["$host"] has ${set.length} distinct pin${set.length == 1 ? '' : 's'} '
+          '(${set.join(', ')}); every host needs at least two: the current '
+          'key and a backup key. See "Backup pins" in the README.',
         );
       }
       if (result.containsKey(h)) {
@@ -113,17 +120,17 @@ class PinMismatchException extends http.ClientException {
     required this.presentedPins,
     Uri? uri,
   }) : super(
-         'Certificate pin mismatch for $host: the server presented '
-         '${presentedPins.isEmpty ? 'no certificate' : presentedPins.join(', ')}'
-         ', none of which is pinned',
+         'Certificate pin mismatch for $host: no pinned key in '
+         '${presentedPins.isEmpty ? 'the certificate' : presentedPins.join(', ')}',
          uri,
        );
 
   /// The host whose pins did not match.
   final String host;
 
-  /// The SPKI pins of the certificates the server presented. On the
-  /// dart:io path this is only the leaf certificate.
+  /// The SPKI pins that were checked: on iOS and macOS, every certificate in
+  /// the chain the system built (leaf first, possibly ending with a root from
+  /// the trust store); on the dart:io path, the leaf only.
   final List<String> presentedPins;
 }
 
@@ -155,5 +162,16 @@ class PinCheck {
       '$presentedPins)';
 }
 
-/// Called after every pin check.
+/// Called after every pin check. Exceptions it throws are ignored, so a bug
+/// in logging code cannot break requests.
 typedef PinCheckCallback = void Function(PinCheck check);
+
+/// Calls [callback] with [check], ignoring anything it throws.
+void reportPinCheck(PinCheckCallback? callback, PinCheck check) {
+  if (callback == null) return;
+  try {
+    callback(check);
+  } on Object {
+    // Never let an observer change the outcome of a check.
+  }
+}

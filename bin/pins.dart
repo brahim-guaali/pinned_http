@@ -30,13 +30,18 @@ Future<void> main(List<String> args) async {
   final port = colon > 0 ? int.tryParse(target.substring(colon + 1)) : 443;
   if (port == null) _fail('Bad port in $target');
 
-  // The leaf, through dart:io itself.
+  // The leaf, through dart:io itself. First with normal validation, so we
+  // can warn when the chain is not trusted (an intercepting proxy, for one).
   X509Certificate? leaf;
+  var trusted = true;
   try {
     final socket = await SecureSocket.connect(
       host,
       port,
-      onBadCertificate: (_) => true,
+      onBadCertificate: (_) {
+        trusted = false;
+        return true;
+      },
       timeout: const Duration(seconds: 10),
     );
     leaf = socket.peerCertificate;
@@ -45,6 +50,13 @@ Future<void> main(List<String> args) async {
     _fail('Could not connect to $host:$port: $e');
   }
   if (leaf == null) _fail('$host:$port presented no certificate');
+  if (!trusted) {
+    stderr.writeln('''
+WARNING: this machine does not trust the certificate $host:$port presented.
+You may be behind an intercepting proxy, and these may be ITS keys.
+Take your pins from your own key files instead (see the README).
+''');
+  }
   final leafPin = spkiPinOfCertificate(leaf.der);
 
   stdout.writeln('Pins for $host:$port (leaf first)\n');
@@ -66,8 +78,9 @@ Future<void> main(List<String> args) async {
 
 Pin the leaf key (works on every platform) plus a backup key that is not
 in this chain yet: generate the backup key pair now, keep it offline, and
-pin its hash. On iOS and macOS an intermediate or root pin also works;
-on the dart:io path (Android) only the leaf is checked.''');
+pin its hash. The "ca" lines are for reference: an intermediate or root
+pin works on iOS and macOS only, intermediates rotate without notice, and
+a root pin accepts every certificate that CA issues to anyone.''');
 }
 
 void _print(int i, String subject, String pin, DateTime? expires) {

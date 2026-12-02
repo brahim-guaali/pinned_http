@@ -1,0 +1,24 @@
+#!/bin/sh
+# Device self-test against mitmproxy. Usage: tool/selftest.sh ios|android
+# Needs mitmdump running: mitmdump --mode regular@8080 --mode reverse:https://httpbin.org@8443
+set -e
+cd "$(dirname "$0")/../example"
+PLATFORM=$1
+pins=$(dart run pinned_http:pins httpbin.org)
+LEAF=$(echo "$pins" | awk '/^leaf/{print $2}')
+INTER=$(echo "$pins" | awk '/^ca 1/{print $3}')
+BACKUP=sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=
+CA=$(base64 < ~/.mitmproxy/mitmproxy-ca-cert.pem | tr -d '\n')
+DEFINES="--dart-define=LEAF=$LEAF --dart-define=INTER=$INTER --dart-define=BACKUP=$BACKUP --dart-define=REVERSE_URL=https://localhost:8443/get"
+if [ "$PLATFORM" = android ]; then
+  adb reverse tcp:8443 tcp:8443
+  DEFINES="$DEFINES --dart-define=PROXY=10.0.2.2:8080 --dart-define=TRUST_CA_B64=$CA"
+  flutter build apk --debug -t lib/selftest.dart $DEFINES
+  adb install -r build/app/outputs/flutter-apk/app-debug.apk
+  adb logcat -c
+  adb shell am start -n dev.pinnedhttp.pinned_http_example/.MainActivity
+else
+  flutter build ios --simulator --debug -t lib/selftest.dart $DEFINES
+  xcrun simctl install booted build/ios/iphonesimulator/Runner.app
+  xcrun simctl launch --terminate-running-process booted dev.pinnedhttp.pinnedHttpExample
+fi
