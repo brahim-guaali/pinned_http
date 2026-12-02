@@ -1,5 +1,15 @@
-example/build/
+# .pubignore replaces .gitignore for publishing, so repeat what matters.
+.dart_tool/
+build/
+**/build/
+.idea/
+*.iml
+.DS_Store
 example/.dart_tool/
 example/ios/Pods/
-example/**/build/
+example/ios/Flutter/ephemeral/
+example/android/.gradle/
+example/android/local.properties
 tool/
+docs/
+.github/
