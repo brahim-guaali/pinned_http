@@ -30,3 +30,10 @@ dependencies:
 dev_dependencies:
   lints: ^6.0.0
   test: ^1.26.0
+  # Not published on pub.dev: the official package:http client suite, pinned
+  # to a commit.
+  http_client_conformance_tests:
+    git:
+      url: https://github.com/dart-lang/http.git
+      path: pkgs/http_client_conformance_tests
+      ref: a4d1d41a07be04f29799e8f81b8188f8925ab160
