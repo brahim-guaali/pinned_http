@@ -1,6 +1,8 @@
-## 0.2.0-dev
+## 0.2.0
 
-Unreleased.
+The Cronet add-on (`pinned_http_cronet`, HTTP/2 and HTTP/3 on Android) is in
+the repository and waits for a `cronet_http` release with `publicKeyPins`
+(dart-lang/http#2143) before it is published.
 
 * `onProtocol`: a `PinnedClient` callback called once per completed request
   with a `ProtocolReport` (URL, protocol normalised to `http/1.1`, `h2` or
