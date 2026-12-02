@@ -33,6 +33,11 @@ class PinSet {
   /// Whether [host] has pins.
   bool isPinned(String host) => forHost(host) != null;
 
+  /// Every pinned host name (normalised to lower case, `*.example.com` for a
+  /// wildcard) with its pins. For stacks that take the pins up front, such as
+  /// Cronet.
+  Map<String, Set<String>> get byHost => Map.unmodifiable(_pins);
+
   static Map<String, Set<String>> _validate(Map<String, List<String>> pins) {
     if (pins.isEmpty) {
       throw ArgumentError.value(pins, 'pins', 'must pin at least one host');

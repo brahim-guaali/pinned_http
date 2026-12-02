@@ -168,11 +168,32 @@ PinnedClient(
 ```
 
 - **iOS and macOS:** the protocol `URLSession` reports in the request's metrics (the last transaction). Requests that fail before a response (a pin mismatch, for example) are not reported.
+- **Cronet** ([`pinned_http_cronet`](#android-with-cronet)): the protocol Cronet negotiated (`h3`, `h2`, `http/1.1`, or `unknown` when Cronet reports none), once per redirect hop, when that hop's response body has been read.
 - **dart:io:** always `http/1.1`, once per redirect hop, when that hop's response body has been read.
 
 Exceptions thrown by `onProtocol` are ignored, like `onPinCheck`.
 
-`preferHttp3` (default `true`) asks the stack to try HTTP/3 first for pinned hosts. **It only has an effect on Cronet**, which this version does not use yet. On iOS and macOS it does nothing: Apple's switch (`assumesHTTP3Capable`) is set per `URLRequest`, `cupertino_http` builds those requests itself without a way to change them, and `URLSessionConfiguration` has no HTTP/3 setting. `URLSession` still moves to h3 on its own when a server advertises it with an `Alt-Svc` header, on a later connection, not the one that received the header; until then it uses h2. On dart:io it does nothing either: `HttpClient` speaks HTTP/1.1 only.
+`preferHttp3` (default `true`) asks the stack to try HTTP/3 first for pinned hosts. **It only has an effect on Cronet** ([`pinned_http_cronet`](#android-with-cronet)), where it turns QUIC on and gives Cronet a QUIC hint for every exact pinned host, so even the first request can be h3. On iOS and macOS it does nothing: Apple's switch (`assumesHTTP3Capable`) is set per `URLRequest`, `cupertino_http` builds those requests itself without a way to change them, and `URLSessionConfiguration` has no HTTP/3 setting. `URLSession` still moves to h3 on its own when a server advertises it with an `Alt-Svc` header, on a later connection, not the one that received the header; until then it uses h2. On dart:io it does nothing either: `HttpClient` speaks HTTP/1.1 only.
+
+## Android with Cronet
+
+`PinnedClient` stays pure Dart, so it uses `dart:io` on Android (HTTP/1.1, leaf key). For Cronet, with HTTP/2 and HTTP/3, add the Flutter add-on [`pinned_http_cronet`](packages/pinned_http_cronet) and build the client with `cronetPinnedClient`, which takes the same arguments:
+
+```dart
+WidgetsFlutterBinding.ensureInitialized(); // cronet_http needs it
+final client = cronetPinnedClient(
+  pins: pins,
+  onFallback: (e) => log('Cronet unavailable, using dart:io: $e'),
+);
+log('stack: ${client.stack.name}'); // cronet, or dartIo after a fallback
+```
+
+- Cronet checks the pins itself, against the whole verified chain (leaf, intermediate or root), with the bypass for user-installed CAs **off**, so an intercepting proxy whose CA the user installed is still stopped.
+- `*.example.com` becomes `example.com` with subdomains in Cronet, which is **stricter**: the apex and deeper names are pinned too.
+- A pin failure is a `PinMismatchException` with empty `presentedPins` (Cronet does not say which keys it saw), and `onPinCheck` is not called.
+- Where Cronet cannot start (no Google Play Services, as on Huawei devices), the client falls back to the `dart:io` path, still pinned; `client.stack` says which one runs. To ship Cronet inside the app instead, build with `--dart-define=cronetHttpNoPlay=true` (embedded Cronet, a few MB per ABI).
+
+`PinnedClient.stack` tells which stack a client uses on every platform.
 
 ## What pinning does not protect against
 
@@ -186,7 +207,7 @@ Exceptions thrown by `onProtocol` are ignored, like `onPinCheck`.
 
 **Does it support the web?** No. Browsers do not let pages pin; `PinnedClient` throws `UnsupportedError` there.
 
-**HTTP/2 and HTTP/3?** On iOS and macOS, `URLSession` uses them as usual (see [Which HTTP version was used](#which-http-version-was-used) to check). On Android, v0.1 uses `dart:io` (HTTP/1.1). Pinning over Cronet, with HTTP/2 and HTTP/3, is next.
+**HTTP/2 and HTTP/3?** On iOS and macOS, `URLSession` uses them as usual (see [Which HTTP version was used](#which-http-version-was-used) to check). On Android, `PinnedClient` uses `dart:io` (HTTP/1.1); [`pinned_http_cronet`](#android-with-cronet) adds Cronet, with HTTP/2 and HTTP/3.
 
 **How do I turn pinning off in debug builds?** Build a plain `http.Client` in debug and a `PinnedClient` in release. Don't ship a switch that turns pinning off.
 
@@ -196,7 +217,7 @@ Exceptions thrown by `onProtocol` are ignored, like `onPinCheck`.
 
 ## Limits of v0.1
 
-- Android uses `dart:io` (HTTP/1.1, leaf pins only).
+- Android uses `dart:io` (HTTP/1.1, leaf pins only) unless the app uses `pinned_http_cronet`.
 - `findProxy` applies to the dart:io path only. `URLSession` follows the system proxy settings.
 - On dart:io, only `GET` and `HEAD` follow redirects (as `dart:io` itself does). Other methods return the 3xx response.
 - No pin expiry dates and no report-only mode yet.

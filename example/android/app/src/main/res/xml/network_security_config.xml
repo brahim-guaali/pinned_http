@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds trust user-installed CAs, so the self-test can show an
+     intercepting proxy (mitmproxy's CA in the user store) getting past normal
+     validation and being stopped by the pins. Release builds keep the
+     Android default (system CAs only). -->
+<network-security-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

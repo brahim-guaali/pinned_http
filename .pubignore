@@ -13,3 +13,4 @@ example/android/local.properties
 tool/
 docs/
 .github/
+packages/

@@ -1,0 +1,37 @@
+name: pinned_http_cronet
+description: Cronet for pinned_http on Android. SPKI pins enforced inside Cronet's own TLS stack, with HTTP/2 and HTTP/3 (QUIC).
+version: 0.1.0-dev
+publish_to: none # until cronet_http ships CronetEngine.build(publicKeyPins:)
+homepage: https://brahim-guaali.github.io/pinned_http/
+repository: https://github.com/brahim-guaali/pinned_http/tree/main/packages/pinned_http_cronet
+issue_tracker: https://github.com/brahim-guaali/pinned_http/issues
+topics: [http, security, ssl-pinning, certificate-pinning, cronet]
+
+platforms:
+  android:
+  ios:
+  macos:
+
+environment:
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
+
+dependencies:
+  # Bump to the cronet_http release that ships
+  # CronetEngine.build(publicKeyPins:) (1.11.0 at the earliest); until then
+  # the override below points at the local branch `public-key-pins`.
+  cronet_http: ^1.10.2
+  flutter:
+    sdk: flutter
+  http: ^1.6.0
+  pinned_http:
+    path: ../..
+
+dependency_overrides:
+  cronet_http:
+    path: ../../../../../upstream-http/pkgs/cronet_http
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0

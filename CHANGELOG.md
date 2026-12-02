@@ -12,7 +12,11 @@ Unreleased.
 * `preferHttp3` (default `true`): reserved for the Cronet path. It has no
   effect on URLSession, where `cupertino_http` gives no way to set
   `assumesHTTP3Capable` on its requests, nor on dart:io.
-* `PinStack.cronet`, for the Cronet path to come.
+* `PinStack.cronet`, used by the `pinned_http_cronet` add-on.
+* `PinnedClient.stack`: which stack the client uses.
+* `PinSet.byHost` and `package:pinned_http/stack.dart`
+  (`pinnedClientFromStack`), for add-ons that enforce the pins in another
+  stack.
 * A network test (`dart test -P network`, macOS) checks the URLSession path
   against a public host; it is skipped by default.
 
