@@ -12,14 +12,11 @@ Unreleased.
 * `preferHttp3` (default `true`): reserved for the Cronet path. It has no
   effect on URLSession, where `cupertino_http` gives no way to set
   `assumesHTTP3Capable` on its requests, nor on dart:io.
-<<<<<<< HEAD
 * `PinStack.cronet`, used by the `pinned_http_cronet` add-on.
 * `PinnedClient.stack`: which stack the client uses.
 * `PinSet.byHost` and `package:pinned_http/stack.dart`
   (`pinnedClientFromStack`), for add-ons that enforce the pins in another
   stack.
-=======
-* `PinStack.cronet`, for the Cronet path to come.
 * dart:io path: request bodies are streamed instead of buffered (streamed
   uploads, 50 MB uploads in constant memory); the abort trigger of an
   `AbortableRequest` reaches the request; `POST` and other methods follow a
@@ -36,7 +33,6 @@ Unreleased.
   URLSession path on macOS; use-case tests cover streaming, big bodies,
   redirects, abort, timeouts, error types, wildcards, rotation, isolates and
   200 concurrent requests. `tool/bench.dart` measures latency.
->>>>>>> origin/main
 * A network test (`dart test -P network`, macOS) checks the URLSession path
   against a public host; it is skipped by default.
 
