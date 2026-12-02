@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pinned_http: certificate pinning for Dart and Flutter</title>
+<meta name="description" content="Pin your server's public key in Dart and Flutter. pinned_http checks it on the same connection that carries the request, so a proxy with a trusted CA gets a failed handshake, not your token.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://brahim-guaali.github.io/pinned_http/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="pinned_http">
+<meta property="og:title" content="pinned_http: your app's traffic stays yours">
+<meta property="og:description" content="Public-key pinning for package:http, checked on the connection that carries the request. Blocked mitmproxy on iOS and Android.">
+<meta property="og:url" content="https://brahim-guaali.github.io/pinned_http/">
+<meta property="og:image" content="https://brahim-guaali.github.io/pinned_http/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="pinned_http: a plain client leaks its token to mitmproxy, PinnedClient's handshake fails.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="pinned_http: your app's traffic stays yours">
+<meta name="twitter:description" content="Public-key pinning for package:http, checked on the connection that carries the request.">
+<meta name="twitter:image" content="https://brahim-guaali.github.io/pinned_http/og.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231f2de6'/%3E%3Cpath d='M10 15v-3a6 6 0 0 1 12 0v3' fill='none' stroke='white' stroke-width='3'/%3E%3Crect x='7' y='15' width='18' height='11' fill='white'/%3E%3C/svg%3E">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+:root {
+  --bg: #eef0f3;
+  --surface: #e2e5ea;
+  --surface-2: #d6dae1;
+  --ink: #0b0c0e;
+  --muted: #4f5662;
+  --accent: #1f2de6;
+  --accent-ink: #ffffff;
+  --field: #1f2de6;
+  --field-ink: #ffffff;
+  --dark: #0b0c0e;
+  --dark-2: #1a1d23;
+  --dark-ink: #eef0f3;
+  --dark-muted: #a7aebb;
+  --ok: #0f7a3d;
+  --bad: #b3261e;
+  --ui-bg: #ffffff;
+  --ui-line: #c9ced6;
+  --code-bg: #0f1115;
+  --code-ink: #e6e9ee;
+  --code-muted: #8f98a6;
+  --code-key: #9fb0ff;
+  --code-str: #b6e3a8;
+  --margin: clamp(16px, 2.6vw, 40px);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; /* taste-skill-ignore: code only */
+  --step-small: 0.875rem;
+  --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+  --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+  --step-display: clamp(2.6rem, 1rem + 5.4vw, 6rem);
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0f13;
+    --surface: #171a20;
+    --surface-2: #20242c;
+    --ink: #eef0f3;
+    --muted: #a7aebb;
+    --accent: #4654ff;
+    --accent-ink: #ffffff;
+    --field: #1f2de6;
+    --field-ink: #ffffff;
+    --dark: #050608;
+    --dark-2: #15181d;
+    --ok: #5cd68c;
+    --bad: #ff7b72;
+    --ui-bg: #15181d;
+    --ui-line: #2c313a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0f13;
+  --surface: #171a20;
+  --surface-2: #20242c;
+  --ink: #eef0f3;
+  --muted: #a7aebb;
+  --accent: #4654ff;
+  --accent-ink: #ffffff;
+  --field: #1f2de6;
+  --field-ink: #ffffff;
+  --dark: #050608;
+  --dark-2: #15181d;
+  --ok: #5cd68c;
+  --bad: #ff7b72;
+  --ui-bg: #15181d;
+  --ui-line: #2c313a;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--step-body); line-height: 1.5; overflow-x: hidden; }
+h1, h2, h3, p, ul, ol, figure, pre { margin: 0; }
+a { color: inherit; }
+img, svg { display: block; max-width: 100%; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+.skip { position: absolute; left: var(--margin); top: -60px; background: var(--accent); color: var(--accent-ink); padding: 10px 14px; z-index: 20; }
+.skip:focus { top: 10px; }
+.wrap { padding-inline: var(--margin); }
+code, pre, kbd { font-family: var(--mono); } /* taste-skill-ignore: code only */
+p code, li code, td code, dd code { font-size: 0.9em; background: var(--surface); padding: 0.08em 0.3em; }
+
+/* Buttons: square, one fill */
+.btn { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; background: var(--accent); color: var(--accent-ink); text-decoration: none; font-weight: 600; font-size: 1rem; border: 0; cursor: pointer; transition: transform .2s var(--ease), background-color .2s ease; }
+.btn:hover { background: #1622b8; }
+.btn:active { transform: translateY(1px) scale(.98); }
+.btn--plain { background: var(--surface); color: var(--ink); }
+.btn--plain:hover { background: var(--surface-2); }
+.link { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); transition: text-decoration-color .2s ease; }
+.link:hover { text-decoration-color: currentColor; }
+
+/* Bar */
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px var(--margin); font-size: 15px; }
+.wordmark { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; text-decoration: none; }
+.bar nav ul { display: flex; gap: 24px; list-style: none; padding: 0; align-items: center; }
+.bar nav a { text-decoration: none; }
+.bar nav a:not(.btn):hover { text-decoration: underline; text-underline-offset: 4px; }
+.bar .btn { min-height: 40px; font-size: 15px; padding: 0 16px; }
+
+/* Hero */
+.hero { padding: clamp(24px, 4vw, 56px) var(--margin) 0; }
+.stage { display: grid; grid-template-columns: 1fr minmax(0, 40vw) 1fr; align-items: center; gap: 24px; min-height: min(56vh, 600px); }
+.stage h1 { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: 1fr minmax(0, 40vw) 1fr; gap: 24px; align-items: center; }
+.stage h1 span { font-size: clamp(2.5rem, 4.2vw, 4.25rem); font-weight: 700; letter-spacing: -0.03em; line-height: 0.95; }
+.stage .h-a { grid-column: 1; grid-row: 1; justify-self: start; }
+.stage .h-b { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; }
+.stage .demo { grid-column: 2; grid-row: 1; position: relative; z-index: 1; }
+.hero-foot { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(24px, 4vw, 64px); align-items: end; padding-block: clamp(32px, 4vw, 56px) clamp(64px, 8vw, 120px); }
+.lede { font-size: var(--step-lead); line-height: 1.35; max-width: 30ch; }
+.lede-note { margin-top: 16px; color: var(--muted); font-size: 1rem; max-width: 46ch; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.start { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.start h2 { font-size: 1rem; font-weight: 600; }
+
+/* Code blocks */
+.code { position: relative; background: var(--code-bg); color: var(--code-ink); }
+.code pre { padding: 18px 20px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; tab-size: 2; }
+.code pre:focus-visible { outline-offset: -3px; }
+.code .k { color: var(--code-key); }
+.code .s { color: var(--code-str); }
+.code .c { color: var(--code-muted); }
+.code--cmd { display: flex; align-items: center; }
+.code--cmd pre { flex: 1; min-width: 0; padding-right: 12px; font-size: 15px; }
+.copy { position: absolute; top: 8px; right: 8px; min-height: 36px; padding: 0 12px; background: #2a2f38; color: #fff; border: 0; font: 600 13px/1 var(--font); cursor: pointer; transition: background-color .2s ease, transform .15s var(--ease); }
+.copy:hover { background: #3a414d; }
+.copy:active { transform: scale(.96); }
+.copy[data-done] { background: var(--ok); color: #04140a; }
+.code--cmd .copy { position: static; flex: none; margin-right: 8px; }
+
+/* Live demo fragment */
+.demo { background: var(--ui-bg); color: var(--ink); border: 1px solid var(--ui-line); border-radius: 6px; font-size: 13px; overflow: hidden; } /* taste-skill-ignore: interface fragment */
+.demo__bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--ui-line); } /* taste-skill-ignore: interface fragment */
+.seg { display: inline-flex; border: 1px solid var(--ui-line); border-radius: 5px; overflow: hidden; } /* taste-skill-ignore: interface fragment */
+.seg button { font: 500 13px/1 var(--font); padding: 8px 10px; min-height: 34px; background: var(--ui-bg); color: var(--ink); border: 0; cursor: pointer; transition: background-color .15s ease; }
+.seg button + button { border-left: 1px solid var(--ui-line); } /* taste-skill-ignore: interface fragment */
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.seg button:hover:not([aria-pressed="true"]) { background: var(--surface); }
+.seg button:focus-visible { outline-offset: -3px; }
+.demo__label { font-size: 13px; color: var(--muted); }
+.demo__panes { display: grid; grid-template-columns: 1fr 1fr; }
+.pane { padding: 12px; min-width: 0; }
+.pane + .pane { border-left: 1px solid var(--ui-line); } /* taste-skill-ignore: interface fragment */
+.pane__title { font-weight: 600; font-size: 13px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }
+.pane__title span { color: var(--muted); font-weight: 400; }
+.pane pre { font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; min-height: 9.5em; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .dim { color: var(--muted); }
+.tok { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); font-weight: 600; }
+.demo__status { padding: 10px 12px; border-top: 1px solid var(--ui-line); font-weight: 600; display: flex; gap: 8px; align-items: center; transition: background-color .3s ease; } /* taste-skill-ignore: interface fragment */
+.demo__status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
+.demo[data-state="open"] .demo__status { color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, transparent); }
+.demo[data-state="pinned"] .demo__status { color: var(--ok); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.demo pre.swap { animation: swap .45s var(--ease); }
+@keyframes swap { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Section shared */
+section { position: relative; }
+.sec { padding-block: clamp(80px, 11vw, 180px); }
+.sec-head { font-size: var(--step-head); font-weight: 700; letter-spacing: -0.025em; line-height: 1; max-width: 18ch; }
+.sec-intro { margin-top: 24px; max-width: 58ch; }
+
+/* Results: dark field */
+.results { background: var(--dark); color: var(--dark-ink); }
+.results .sec-intro { color: var(--dark-muted); }
+.results__grid { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(32px, 5vw, 80px); align-items: start; }
+.diagram { margin-top: 48px; }
+.diagram svg { width: 100%; height: auto; }
+.diagram figcaption { margin-top: 12px; color: var(--dark-muted); font-size: 1rem; }
+.rt { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.rt caption { text-align: left; font-size: var(--step-lead); font-weight: 600; padding-bottom: 20px; }
+.rt th, .rt td { text-align: left; vertical-align: top; padding: 14px 16px; }
+.rt thead th { font-size: 1rem; color: var(--dark-muted); font-weight: 600; padding-top: 0; }
+.rt tbody tr:nth-child(odd) { background: var(--dark-2); }
+.rt tbody th { font-weight: 500; width: 40%; }
+.rt td strong.bad, .rt td strong.ok { font-weight: 700; }
+.results .ok { color: #5cd68c; } .results .bad { color: #ff8a80; }
+.rt .note { display: block; color: var(--dark-muted); font-size: 0.9375rem; margin-top: 4px; }
+.setup { margin-top: 24px; color: var(--dark-muted); font-size: 1rem; max-width: 70ch; }
+.setup code { background: var(--dark-2); }
+
+/* Why: pinned story */
+.why__grid { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(32px, 5vw, 80px); }
+.why__steps { list-style: none; padding: 0; }
+.why__step { min-height: 72vh; display: flex; flex-direction: column; justify-content: center; padding-block: 24px; }
+.why__step h3 { font-size: clamp(1.625rem, 1.1rem + 1.2vw, 2rem); line-height: 1.12; letter-spacing: -0.015em; color: var(--muted); transition: color .3s ease; max-width: 20ch; }
+.why__step p { margin-top: 16px; max-width: 46ch; }
+.why__step.is-on h3 { color: var(--ink); }
+.why__step:first-child { justify-content: flex-start; padding-top: 48px; min-height: 64vh; }
+.why__stage { position: sticky; top: 14vh; align-self: start; margin-top: 48px; }
+.why__frame { background: var(--surface); padding: clamp(16px, 3vw, 40px); min-height: 460px; display: grid; }
+.why__frame > [data-ui] { grid-area: 1 / 1; }
+.st { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 6px; font-size: 14px; padding: 16px; align-self: center; transition: opacity .35s ease, transform .45s var(--ease); } /* taste-skill-ignore: interface fragment */
+.js .st:not(.is-on) { opacity: 0; transform: translateY(12px); pointer-events: none; visibility: hidden; }
+.st h4 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+.conn { display: grid; gap: 6px; }
+.conn__row { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 10px 12px; background: var(--surface); border-radius: 4px; }
+.conn__row b { font-weight: 600; }
+.conn__row .ok, .conn__row .bad { font-weight: 600; }
+.conn__tag { font-size: 12.5px; color: var(--muted); }
+.conn + h4 { margin-top: 20px; }
+.certs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cert { background: var(--surface); border-radius: 4px; padding: 12px; }
+.cert dl { margin: 0; display: grid; gap: 8px; }
+.cert dt { font-size: 12.5px; color: var(--muted); }
+.cert dd { margin: 0; font-size: 13px; word-break: break-all; font-variant-numeric: tabular-nums; }
+.cert .same { color: var(--ok); font-weight: 600; }
+.cert .diff { color: var(--bad); font-weight: 600; }
+.cert-verdict { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13.5px; }
+.cert-verdict p { padding: 10px 12px; border-radius: 4px; background: var(--surface); }
+.st pre { font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.st .code { border-radius: 4px; }
+
+/* Platforms table */
+.plat { background: var(--surface); }
+.pt-wrap { margin-top: 48px; }
+.pt { width: 100%; border-collapse: collapse; }
+.pt th, .pt td { text-align: left; vertical-align: top; padding: 18px 20px; font-size: 1.0625rem; }
+.pt thead th { font-weight: 700; padding-top: 0; }
+.pt tbody th { font-size: clamp(1.125rem, 1rem + .4vw, 1.375rem); font-weight: 500; width: 26%; }
+.pt tbody tr:nth-child(odd) { background: var(--bg); }
+.pt-foot { margin-top: 24px; max-width: 70ch; }
+
+/* CLI tabs */
+.cli__top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 24px; }
+.cli__top .sec-head span { color: var(--muted); display: block; }
+.cli__body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; margin-top: 56px; }
+.tabs { display: grid; gap: 6px; align-content: start; }
+.tab { text-align: left; font: inherit; font-size: 1rem; font-weight: 600; min-height: 64px; padding: 10px 16px; background: var(--surface); color: var(--ink); border: 0; cursor: pointer; transition: background-color .2s ease, transform .15s var(--ease); }
+.tab small { display: block; font-weight: 400; font-size: 0.875rem; color: var(--muted); }
+.tab:hover { background: var(--surface-2); }
+.tab:active { transform: scale(.985); }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.tab[aria-selected="true"] small { color: var(--bg); opacity: .8; }
+.panel { display: grid; gap: 16px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.panel p { max-width: 62ch; }
+.js .panel[hidden] { display: none; }
+.panel .out pre { color: var(--code-ink); }
+
+/* Limits: question index */
+.lim__grid { display: grid; grid-template-columns: 5fr 1fr 6fr; margin-top: 48px; }
+.qs { list-style: none; padding: 0; grid-column: 1; display: grid; gap: 4px; }
+.q { width: 100%; display: flex; gap: 14px; align-items: baseline; text-align: left; font: inherit; font-size: 1.125rem; line-height: 1.35; padding: 10px 0; background: none; border: 0; color: var(--muted); cursor: pointer; transition: color .2s ease; }
+.q::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transform: translateY(-2px); transition: background-color .2s ease, transform .2s var(--ease); }
+.q:hover, .q[aria-expanded="true"] { color: var(--ink); }
+.q[aria-expanded="true"]::before { background: var(--accent); transform: translateY(-2px) scale(1.4); }
+.a { padding: 4px 0 16px 22px; }
+.a p + p { margin-top: 10px; }
+.yes { color: var(--ok); font-weight: 700; }
+.no { color: var(--bad); font-weight: 700; }
+.pane-a { grid-column: 3; position: sticky; top: 120px; align-self: start; font-size: clamp(1.25rem, 1rem + .7vw, 1.625rem); line-height: 1.35; max-width: 32ch; display: none; }
+.pane-a p + p { margin-top: 16px; font-size: var(--step-body); line-height: 1.5; }
+.pane-a.swap { animation: swap .3s var(--ease); }
+.js .lim__grid.enhanced .a { display: none; }
+.js .lim__grid.enhanced .pane-a { display: block; }
+
+/* Roadmap: cobalt field */
+.road { background: var(--field); color: var(--field-ink); }
+.road__list { list-style: none; padding: 0; margin-top: 56px; display: grid; gap: 0; }
+.road__list li { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(24px, 4vw, 64px); padding-block: 28px; }
+.road__list li + li { background: none; }
+.road__list h3 { font-size: clamp(1.5rem, 1rem + 1.4vw, 2.25rem); line-height: 1.1; letter-spacing: -0.015em; }
+.road__list p { max-width: 52ch; }
+.road code { background: rgba(255,255,255,.14); }
+.road a { color: inherit; }
+
+/* Footer tiles */
+.foot { padding: 10px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }
+.tile { background: var(--surface); padding: 24px; min-height: 220px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+.tile--stmt { grid-column: 1 / 5; }
+.tile--nav { grid-column: 5 / 8; }
+.tile--who { grid-column: 8 / 10; }
+.tile--add { grid-column: 10 / 13; }
+.tile p.big { font-size: 1.375rem; line-height: 1.3; max-width: 26ch; }
+.tile small { font-size: 0.875rem; color: var(--muted); }
+.tile ul { list-style: none; padding: 0; display: grid; gap: 8px; }
+.tile--mark { grid-column: 1 / 9; background: var(--dark); color: var(--dark-ink); min-height: 320px; align-items: center; justify-content: center; overflow: hidden; }
+.tile--mark span { font-size: clamp(3rem, 9vw, 9rem); font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+.tile--go { grid-column: 9 / 13; background: var(--accent); color: var(--accent-ink); min-height: 320px; text-decoration: none; font-size: 1.75rem; font-weight: 600; line-height: 1.15; transition: background-color .2s ease; }
+.tile--go:hover { background: #1622b8; }
+.tile--go svg { align-self: flex-end; transition: transform .3s var(--ease); }
+.tile--go:hover svg { transform: translate(6px, -6px); }
+
+
+/* Diagrams (same drawings as docs/diagrams/*.svg) */
+:root { --dg-lane: var(--surface); --dg-box: #ffffff; --dg-line: #b9bfc9; --dg-line2: #8a919c; --dg-acc: #1f2de6; --dg-badbg: #fbeceb; --dg-okbg: #e6f3ea; --dg-accbg: #e5e7fd; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --dg-box: #15181d; --dg-line: #3a404b; --dg-line2: #7d8592; --dg-acc: #8f99ff; --dg-badbg: #3a1714; --dg-okbg: #0f2a1a; --dg-accbg: #1b1f4a; } }
+:root[data-theme="dark"] { --dg-box: #15181d; --dg-line: #3a404b; --dg-line2: #7d8592; --dg-acc: #8f99ff; --dg-badbg: #3a1714; --dg-okbg: #0f2a1a; --dg-accbg: #1b1f4a; }
+.results { --dg-lane: #15181d; --dg-box: #1f232a; --dg-line: #3a404b; --dg-line2: #7d8592; --dg-acc: #8f99ff; --dg-badbg: #3a1714; --dg-okbg: #0f2a1a; --dg-accbg: #1b1f4a; }
+.results .dg { --ink: #eef0f3; --muted: #a7aebb; --bad: #ff8a80; --ok: #5cd68c; }
+.dg { display: block; width: 100%; height: auto; }
+.dg .bg { fill: none; } .dg .lane { fill: var(--dg-lane); }
+.dg .box { fill: var(--dg-box); stroke: var(--dg-line); stroke-width: 2; }
+.dg .ink, .dg .pk { fill: var(--ink); } .dg .mut { fill: var(--muted); } .dg .bad { fill: var(--bad); } .dg .ok { fill: var(--ok); } .dg .acc { fill: var(--dg-acc); }
+.dg .pkt { fill: var(--dg-box); }
+.dg .badbg { fill: var(--dg-badbg); stroke: var(--bad); stroke-width: 2; }
+.dg .okbg { fill: var(--dg-okbg); stroke: var(--ok); stroke-width: 2; }
+.dg .accbg { fill: var(--dg-accbg); stroke: var(--dg-acc); stroke-width: 2; }
+.dg .ln { fill: none; stroke: var(--dg-line2); stroke-width: 3; } .dg .dash { fill: none; stroke: var(--dg-line2); stroke-width: 2; stroke-dasharray: 8 8; }
+.dg .lnbad { fill: none; stroke: var(--bad); stroke-width: 3; } .dg .lnok { fill: none; stroke: var(--ok); stroke-width: 3; } .dg .lnacc { fill: none; stroke: var(--dg-acc); stroke-width: 3; }
+.dg .mar { fill: var(--dg-line2); } .dg .marbad { fill: var(--bad); } .dg .marok { fill: var(--ok); } .dg .maracc { fill: var(--dg-acc); }
+.dg:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.dg-fig { margin-top: 40px; }
+.dg-fig figcaption { margin-top: 12px; font-size: 1rem; color: var(--muted); max-width: 70ch; }
+.results .dg-fig figcaption { color: var(--dark-muted); }
+.dg-fig--wide { margin-block: 56px 80px; }
+.results__head { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(32px, 5vw, 80px); align-items: end; }
+.results__head .sec-intro { margin-top: 0; }
+.results__sub { font-size: var(--step-lead); line-height: 1.2; }
+.why__item { margin-top: clamp(64px, 8vw, 120px); }
+.why__text { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(24px, 4vw, 64px); align-items: start; }
+.why__text h3 { font-size: clamp(1.625rem, 1.1rem + 1.2vw, 2rem); line-height: 1.12; letter-spacing: -0.015em; max-width: 20ch; }
+.why__text p { max-width: 58ch; }
+.why__err { margin-top: 16px; }
+.why__err pre { white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 1080px) {
+  .results__head, .why__text { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+@media (max-width: 640px) {
+  .dg-scroll { overflow-x: auto; margin-inline: calc(var(--margin) * -1); padding-inline: var(--margin); }
+  .dg-scroll .dg { min-width: 680px; }
+}
+
+/* Entrances */
+.js [data-in] > * { opacity: 0; transform: translateY(22px); transition: opacity .8s var(--ease), transform .9s var(--ease); }
+.js [data-in].in > * { opacity: 1; transform: none; }
+.js [data-in].in > *:nth-child(2) { transition-delay: .08s; }
+.js [data-in].in > *:nth-child(3) { transition-delay: .16s; }
+.js [data-in].in > *:nth-child(4) { transition-delay: .24s; }
+.js [data-in].in > *:nth-child(5) { transition-delay: .32s; }
+.js .rows tbody tr { opacity: 0; transform: translateY(14px); transition: opacity .6s var(--ease), transform .7s var(--ease); }
+.js .rows.in tbody tr { opacity: 1; transform: none; }
+.js .hero-load > * { animation: rise .9s var(--ease) both; }
+.js .hero-load > *:nth-child(2) { animation-delay: .1s; }
+.js .hero-load > *:nth-child(3) { animation-delay: .2s; }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+.flow { stroke-dasharray: 6 8; animation: flow 1.6s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -28; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+  .js [data-in] > *, .js .rows tbody tr { opacity: 1; transform: none; }
+}
+
+/* Tablet */
+@media (max-width: 1080px) {
+  .stage { grid-template-columns: minmax(0, 1fr); gap: 20px; min-height: 0; }
+  .stage .demo { grid-column: 1; grid-row: 2; }
+  .stage h1 span { font-size: clamp(2.5rem, 9vw, 4.5rem); }
+  .hero-foot, .results__grid, .why__grid { grid-template-columns: minmax(0, 1fr); }
+  .stage h1 { grid-column: 1; grid-row: 1; display: block; }
+  .stage h1 span { display: block; }
+  .stage .h-b { text-align: right; }
+  .why__stage { position: static; margin-top: 0; }
+  .why__frame { min-height: 0; gap: 12px; }
+  .why__frame > [data-ui] { grid-area: auto; }
+  .js .st:not(.is-on) { opacity: 1; transform: none; visibility: visible; }
+  .why__step { min-height: 0; padding-block: 20px; }
+  .why__step h3 { color: var(--ink); }
+  .lim__grid { grid-template-columns: 1fr; }
+  .js .lim__grid.enhanced .a { display: block; }
+  .js .lim__grid.enhanced .a[hidden] { display: none; }
+  .js .lim__grid.enhanced .pane-a { display: none; }
+  .road__list li { grid-template-columns: 1fr; gap: 12px; }
+  .tile--stmt { grid-column: 1 / 7; } .tile--nav { grid-column: 7 / 13; }
+  .tile--who { grid-column: 1 / 7; } .tile--add { grid-column: 7 / 13; }
+  .tile--mark, .tile--go { grid-column: 1 / 13; min-height: 200px; }
+}
+
+/* Phone */
+@media (max-width: 640px) {
+  .bar nav li:not(:last-child) { display: none; }
+  .stage .h-b { justify-self: end; }
+  .demo__panes { grid-template-columns: 1fr; }
+  .pane + .pane { border-left: 0; border-top: 1px solid var(--ui-line); } /* taste-skill-ignore: interface fragment */
+  .pane pre { min-height: 0; }
+  .cli__body { grid-template-columns: 1fr; gap: 16px; margin-top: 32px; }
+  .tabs { grid-template-columns: 1fr 1fr; }
+  .tab { min-height: 56px; }
+  .certs, .cert-verdict { grid-template-columns: 1fr; }
+  .why__frame { padding: 8px; }
+  .st { font-size: 13px; padding: 12px; }
+  .why__stage .st .hide-sm { display: none; }
+  .pt, .pt tbody, .pt tr, .pt th, .pt td { display: block; width: 100%; }
+  .pt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .pt tbody tr { padding: 16px; }
+  .pt tbody th { padding: 0 0 8px; width: auto; font-weight: 700; }
+  .pt td { padding: 6px 0; font-size: 1rem; }
+  .pt td::before { content: attr(data-col); display: block; font-weight: 600; font-size: 0.875rem; color: var(--muted); }
+  .rt caption { display: block; width: 100%; }
+  .code:has(.copy):not(.code--cmd) pre { padding-top: 52px; }
+  .rt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rt, .rt tbody, .rt tr, .rt th, .rt td { display: block; width: 100%; }
+  .rt tbody tr { padding: 14px; }
+  .rt tbody th { padding: 0 0 8px; width: auto; font-weight: 600; }
+  .rt td { padding: 4px 0; }
+  .rt td::before { content: attr(data-col) ": "; color: var(--dark-muted); }
+  .foot { grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; }
+  .tile { min-height: 0; padding: 20px; grid-column: auto !important; }
+  .tile--mark, .tile--go { grid-column: 1 / -1 !important; min-height: 160px; }
+  .tile--mark { order: -2; } .tile--go { order: -1; }
+  .tile--stmt, .tile--add { grid-column: 1 / -1 !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <a class="wordmark" href="#top" aria-label="pinned_http, top of page">pinned_http</a>
+  <nav aria-label="Main">
+    <ul>
+      <li><a href="#results">Results</a></li>
+      <li><a href="#why">Why</a></li>
+      <li><a href="#pins">Pins</a></li>
+      <li><a href="#limits">Limits</a></li>
+      <li><a class="btn" href="https://github.com/brahim-guaali/pinned_http">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top" aria-labelledby="title">
+  <div class="stage hero-load">
+    <h1 id="title"><span class="h-a">Your traffic</span> <span class="h-b">stays yours.</span></h1>
+
+    <div class="demo" data-ui data-state="open" id="demo" aria-label="What mitmproxy sees, by client and platform">
+      <div class="demo__bar">
+        <div class="seg" role="group" aria-label="Client">
+          <button type="button" data-client="plain" aria-pressed="true">http.Client</button>
+          <button type="button" data-client="pinned" aria-pressed="false">PinnedClient</button>
+        </div>
+        <div class="seg" role="group" aria-label="Platform">
+          <button type="button" data-os="ios" aria-pressed="true">iOS</button>
+          <button type="button" data-os="android" aria-pressed="false">Android</button>
+        </div>
+      </div>
+      <div class="demo__panes">
+        <div class="pane">
+          <p class="pane__title">mitmproxy <span>proxy CA trusted</span></p>
+          <pre id="demo-proxy" aria-live="polite"></pre>
+        </div>
+        <div class="pane">
+          <p class="pane__title">Your app <span id="demo-stack">URLSession</span></p>
+          <pre id="demo-app"></pre>
+        </div>
+      </div>
+      <p class="demo__status" id="demo-status">Intercepted: the token is in the proxy's log</p>
+    </div>
+  </div>
+
+  <div class="hero-foot">
+    <div data-in>
+      <p class="lede">Pin your server's public key. A proxy with a trusted CA gets a failed handshake, not your user's token.</p>
+      <p class="lede-note">Public-key pinning for <code>package:http</code> in Dart and Flutter, checked on the connection that carries the request. iOS, macOS, Android, Linux and Windows.</p>
+      <div class="actions">
+        <a class="btn" href="https://pub.dev/packages/pinned_http">pinned_http on pub.dev</a>
+        <a class="btn btn--plain" href="https://github.com/brahim-guaali/pinned_http">Source on GitHub</a>
+      </div>
+    </div>
+    <div class="start" data-in>
+      <h2>Install</h2>
+      <div class="code code--cmd"><pre tabindex="0"><code>dart pub add pinned_http</code></pre><button class="copy" type="button">Copy</button></div>
+      <h2>Use it like any http.Client</h2>
+      <div class="code" data-ui><pre tabindex="0"><code><span class="k">final</span> client = PinnedClient(pins: {
+  <span class="s">'api.example.com'</span>: [
+    <span class="s">'sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw='</span>, <span class="c">// current key</span>
+    <span class="s">'sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY='</span>, <span class="c">// backup key</span>
+  ],
+});
+<span class="k">final</span> res = <span class="k">await</span> client.get(Uri.parse(<span class="s">'https://api.example.com/me'</span>));</code></pre><button class="copy" type="button">Copy</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="results sec wrap" id="results" aria-labelledby="results-h">
+  <div class="results__head" data-in>
+    <h2 class="sec-head" id="results-h">Tested through mitmproxy</h2>
+    <p class="sec-intro">The same request, with a bearer token, sent through a proxy whose CA the device trusts. The plain client hands the proxy everything. PinnedClient refuses during the handshake, on the same connection, before a byte of the request leaves.</p>
+  </div>
+  <figure class="dg-fig dg-fig--wide">
+    <div class="dg-scroll"><svg class="dg" viewBox="0 0 1200 630" role="img" aria-labelledby="dg-before-after-t dg-before-after-d" id="dg-ba" tabindex="0"><title id="dg-before-after-t">Plain client vs PinnedClient through a proxy with a trusted CA</title><desc id="dg-before-after-d">Top: a plain http.Client sends GET /me to a proxy whose CA the device trusts; the proxy reads the token Bearer demo-token-123 in clear and forwards the request to the server. Bottom: PinnedClient sends the same request; at the proxy the server key check on the same connection fails, the handshake stops, and nothing reaches the server or leaks.</desc><style>
+#dg-ba .p1,#dg-ba .p2{transform:translateX(100px)}
+@media (prefers-reduced-motion: no-preference){
+#dg-ba .p1{animation:ba-p1 9s cubic-bezier(.45,0,.25,1) infinite}
+#dg-ba .tok{animation:ba-tok 9s ease infinite}
+#dg-ba .p2{animation:ba-p2 9s cubic-bezier(.45,0,.25,1) infinite}
+#dg-ba .blk{animation:ba-blk 9s ease infinite}
+#dg-ba:hover *,#dg-ba:focus *{animation-play-state:paused}
+}
+@keyframes ba-p1{0%{transform:translateX(0);opacity:0}5%{opacity:1}22%{transform:translateX(100px)}42%{transform:translateX(100px)}62%{transform:translateX(600px);opacity:1}84%{transform:translateX(600px);opacity:1}92%,100%{transform:translateX(600px);opacity:0}}
+@keyframes ba-tok{0%,24%{opacity:0}30%,86%{opacity:1}94%,100%{opacity:0}}
+@keyframes ba-p2{0%{transform:translateX(0);opacity:0}5%{opacity:1}22%{transform:translateX(100px);opacity:1}32%{transform:translateX(100px);opacity:1}40%,86%{transform:translateX(100px);opacity:.25}94%,100%{transform:translateX(100px);opacity:0}}
+@keyframes ba-blk{0%,24%{opacity:0}30%,86%{opacity:1}94%,100%{opacity:0}}
+</style><defs><marker id="ba-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mar"/></marker><marker id="ba-arbad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marbad"/></marker><marker id="ba-arok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marok"/></marker><marker id="ba-aracc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="maracc"/></marker></defs><rect x="20" y="20" width="1160" height="290" rx="8" class="lane"/><rect x="20" y="330" width="1160" height="290" rx="8" class="lane"/><text x="48" y="64" class="bad" font-size="24" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Before: a plain http.Client</text><text x="48" y="92" class="mut" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Trusts any CA the device trusts, the proxy’s included</text><rect x="48" y="120" width="190" height="100" rx="6" class="box"/><text x="143.0" y="166.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Your app</text><text x="143.0" y="192.0" class="mut" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">http.Client</text><rect x="505" y="120" width="190" height="100" rx="6" class="badbg"/><text x="600.0" y="166.0" class="bad" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Proxy</text><text x="600.0" y="192.0" class="bad" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">CA trusted by device</text><rect x="962" y="120" width="190" height="100" rx="6" class="box"/><text x="1057.0" y="166.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server</text><text x="1057.0" y="192.0" class="mut" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">api.example.com</text><path d="M240 170 H500" class="ln" marker-end="url(#ba-ar)"/><path d="M697 170 H957" class="ln" marker-end="url(#ba-ar)"/><g class="p1"><rect x="256" y="148" width="104" height="44" rx="6" class="pk"/><text x="308" y="177" class="pkt" font-size="18" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">GET /me</text></g><g class="tok"><rect x="380" y="240" width="440" height="56" rx="6" class="badbg"/><text x="400" y="275" class="bad" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Read in clear:</text><text x="538" y="276" class="bad" font-size="21" text-anchor="start" font-weight="700" font-family="ui-monospace, SF Mono, Menlo, Consolas, monospace">Bearer demo-token-123</text></g><text x="48" y="374" class="ok" font-size="24" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">After: PinnedClient</text><text x="48" y="402" class="mut" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Checks the server’s key on the connection that carries the request</text><rect x="48" y="430" width="190" height="100" rx="6" class="box"/><text x="143.0" y="476.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Your app</text><text x="143.0" y="502.0" class="mut" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">PinnedClient</text><rect x="505" y="430" width="190" height="100" rx="6" class="badbg"/><text x="600.0" y="476.0" class="bad" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Proxy</text><text x="600.0" y="502.0" class="bad" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">CA trusted by device</text><rect x="962" y="430" width="190" height="100" rx="6" class="box"/><text x="1057.0" y="476.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server</text><text x="1057.0" y="502.0" class="mut" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">api.example.com</text><path d="M240 480 H500" class="ln" marker-end="url(#ba-ar)"/><path d="M697 480 H957" class="dash"/><text x="827" y="466" class="mut" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">nothing sent</text><g class="p2"><rect x="256" y="458" width="104" height="44" rx="6" class="pk"/><text x="308" y="487" class="pkt" font-size="18" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">GET /me</text></g><g class="blk"><path d="M474 475 v-6 a8 8 0 0 1 16 0 v6" fill="none" class="lnok" style="stroke-width:3.5"/><rect x="468" y="474" width="28" height="20" rx="3" class="ok"/><rect x="330" y="550" width="540" height="56" rx="6" class="okbg"/><text x="600" y="586" class="ok" font-size="20" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Key not pinned: handshake stopped, nothing leaks</text></g></svg></div>
+    <figcaption>The request packet travels from the app to a proxy with a trusted CA. Hover or focus the drawing to pause it.</figcaption>
+  </figure>
+  <div class="results__grid">
+    <div data-in>
+      <h3 class="results__sub">What happened on real devices</h3>
+      <p class="setup">Setup: mitmproxy 12 on a Mac. iOS 27 simulator with the mitmproxy CA added as a trusted root. Android 16 emulator, where the plain client was given the mitmproxy CA in its <code>SecurityContext</code> to stand in for an installed CA (Play images don't allow adding system CAs). Every request carried <code>Authorization: Bearer demo-token-123</code>. For the pinned clients mitmproxy logged "Client TLS handshake failed".</p>
+    </div>
+    <div>
+      <table class="rt rows">
+        <caption>What happened, 2026-12-02</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col">iOS (URLSession)</th><th scope="col">Android (dart:io)</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Plain client through mitmproxy</th><td data-col="iOS"><strong class="bad">Intercepted</strong><span class="note">200, token in the proxy log</span></td><td data-col="Android"><strong class="bad">Intercepted</strong><span class="note">200, token in the proxy log</span></td></tr>
+          <tr><th scope="row">PinnedClient through mitmproxy</th><td data-col="iOS"><strong class="ok">Blocked</strong><span class="note">PinMismatchException</span></td><td data-col="Android"><strong class="ok">Blocked</strong><span class="note">reverse and CONNECT proxy</span></td></tr>
+          <tr><th scope="row">Current key pinned</th><td data-col="iOS"><strong class="ok">Passes</strong></td><td data-col="Android"><strong class="ok">Passes</strong></td></tr>
+          <tr><th scope="row">Only the backup slot matches</th><td data-col="iOS"><strong class="ok">Passes</strong></td><td data-col="Android"><strong class="ok">Passes</strong></td></tr>
+          <tr><th scope="row">No pin matches</th><td data-col="iOS"><strong class="ok">Blocked</strong></td><td data-col="Android"><strong class="ok">Blocked</strong></td></tr>
+          <tr><th scope="row">Intermediate key pinned only</th><td data-col="iOS"><strong class="ok">Passes</strong><span class="note">whole chain checked</span></td><td data-col="Android"><strong>Blocked</strong><span class="note">leaf only, as documented</span></td></tr>
+          <tr><th scope="row">Checks: 3 new connections, then 3 reused</th><td data-col="iOS">1, then 0<span class="note">one trust challenge per session and host</span></td><td data-col="Android">3, then 1<span class="note">one per new TLS connection</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="why sec wrap" id="why" aria-labelledby="why-h">
+  <h2 class="sec-head" id="why-h">Why it holds</h2>
+  <article class="why__item">
+    <div class="why__text" data-in>
+      <h3>Checked on the request’s own connection.</h3>
+      <p>Many pinning packages open one connection to look at the certificate and send the request on another. An attacker can let the check through and intercept the real request. Here the check is part of the request's own TLS handshake: URLSession's trust challenge on iOS and macOS, the dart:io certificate callback elsewhere.</p>
+    </div>
+    <figure class="dg-fig"><div class="dg-scroll"><svg class="dg" viewBox="0 0 1200 600" role="img" aria-labelledby="dg-separate-vs-same-connection-t dg-separate-vs-same-connection-d" id="dg-separate-vs-same-connection"><title id="dg-separate-vs-same-connection-t">Check on a separate connection vs on the connection that carries the request</title><desc id="dg-separate-vs-same-connection-d">Left: the common approach checks the certificate on connection A, which the proxy lets pass, then sends the request with its token on connection B, which the proxy opens and reads. Right: pinned_http checks the key inside the handshake of the one connection that carries the request, so the proxy is refused before anything is sent.</desc><defs><marker id="cn-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mar"/></marker><marker id="cn-arbad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marbad"/></marker><marker id="cn-arok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marok"/></marker><marker id="cn-aracc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="maracc"/></marker></defs><rect x="20" y="20" width="570" height="560" rx="8" class="lane"/><rect x="610" y="20" width="570" height="560" rx="8" class="lane"/><text x="48" y="66" class="bad" font-size="26" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Check, then send</text><text x="48" y="96" class="mut" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Common approach: two connections</text><rect x="48" y="250" width="130" height="90" rx="6" class="box"/><text x="113.0" y="303.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">App</text><rect x="230" y="250" width="130" height="90" rx="6" class="badbg"/><text x="295.0" y="303.0" class="bad" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Proxy</text><rect x="412" y="250" width="150" height="90" rx="6" class="box"/><text x="487.0" y="303.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server</text><path d="M113 250 V180 H487 V246" class="lnok" marker-end="url(#cn-arok)"/><text x="300" y="140" class="ok" font-size="19" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Connection A: certificate checked</text><text x="300" y="166" class="ok" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">pin OK (proxy lets it pass untouched)</text><path d="M180 300 H226" class="lnbad" marker-end="url(#cn-arbad)"/><path d="M362 300 H408" class="lnbad" marker-end="url(#cn-arbad)"/><text x="300" y="386" class="bad" font-size="19" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Connection B: the request itself</text><text x="300" y="412" class="bad" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">never checked, opened by the proxy</text><rect x="70" y="446" width="460" height="56" rx="6" class="badbg"/><text x="300" y="482" class="bad" font-size="20" text-anchor="middle" font-weight="700" font-family="ui-monospace, SF Mono, Menlo, Consolas, monospace">Bearer demo-token-123 read</text><text x="300" y="545" class="ink" font-size="19" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">The check passed, the token leaked anyway.</text><text x="638" y="66" class="ok" font-size="26" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">pinned_http</text><text x="638" y="96" class="mut" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">The check runs on the connection that carries the request</text><rect x="638" y="250" width="130" height="90" rx="6" class="box"/><text x="703.0" y="303.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">App</text><rect x="820" y="250" width="130" height="90" rx="6" class="badbg"/><text x="885.0" y="303.0" class="bad" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Proxy</text><rect x="1002" y="250" width="150" height="90" rx="6" class="box"/><text x="1077.0" y="303.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server</text><path d="M770 300 H816" class="lnacc" marker-end="url(#cn-aracc)"/><path d="M782 259 L804 281 M804 259 L782 281" class="lnbad" style="stroke-width:4"/><path d="M952 300 H998" class="dash"/><text x="895" y="140" class="acc" font-size="19" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">One connection:</text><text x="895" y="166" class="acc" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">first the key is checked in the handshake,</text><text x="895" y="190" class="acc" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">then the request is sent on it</text><text x="895" y="386" class="ok" font-size="19" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">The proxy’s key is not pinned:</text><text x="895" y="412" class="ok" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">the handshake stops before the request</text><rect x="660" y="446" width="470" height="56" rx="6" class="okbg"/><text x="895" y="482" class="ok" font-size="20" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">PinMismatchException, nothing sent</text><text x="895" y="545" class="ink" font-size="19" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">No second connection to slip past.</text></svg></div></figure>
+  </article>
+  <article class="why__item">
+    <div class="why__text" data-in>
+      <h3>Pins the key, so renewals don’t break you.</h3>
+      <p>Let's Encrypt renews every 90 days. A hash of the whole certificate changes each time; the hash of the public key inside it does not, as long as the server keeps its key (<code>certbot --reuse-key</code>).</p>
+    </div>
+    <figure class="dg-fig"><div class="dg-scroll"><svg class="dg" viewBox="0 0 1200 620" role="img" aria-labelledby="dg-what-gets-hashed-t dg-what-gets-hashed-d" id="dg-what-gets-hashed"><title id="dg-what-gets-hashed-t">What pinned_http hashes</title><desc id="dg-what-gets-hashed-d">Two certificates for api.example.com, the original and a renewal with new validity dates and a new signature, carry the same public key info. Those SPKI bytes are hashed with SHA-256 and base64 encoded into the pin sha256/FgTQ... The whole-certificate hash changes at every renewal; the key pin stays the same while the key is reused.</desc><defs><marker id="hs-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mar"/></marker><marker id="hs-arbad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marbad"/></marker><marker id="hs-arok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marok"/></marker><marker id="hs-aracc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="maracc"/></marker></defs><rect x="40" y="30" width="420" height="260" rx="8" class="box"/><text x="64" y="70" class="ink" font-size="22" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Certificate</text><text x="64" y="121" class="ink" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Subject</text><text x="436" y="121" class="mut" font-size="18" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">CN=api.example.com</text><text x="64" y="169" class="ink" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Validity</text><text x="436" y="169" class="mut" font-size="18" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">until 2026-11-29</text><rect x="52" y="188" width="396" height="44" rx="4" class="accbg"/><text x="64" y="217" class="acc" font-size="19" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Public key info (SPKI)</text><text x="436" y="217" class="acc" font-size="18" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">EC P-256 key A</text><text x="64" y="265" class="ink" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Signature</text><text x="436" y="265" class="mut" font-size="18" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">by Let’s Encrypt</text><rect x="40" y="330" width="420" height="260" rx="8" class="box"/><text x="64" y="370" class="ink" font-size="22" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Renewed certificate</text><text x="64" y="421" class="ink" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Subject</text><text x="436" y="421" class="mut" font-size="18" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">CN=api.example.com</text><text x="64" y="469" class="ink" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Validity</text><text x="436" y="469" class="bad" font-size="18" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">until 2027-02-27 (new)</text><rect x="52" y="488" width="396" height="44" rx="4" class="accbg"/><text x="64" y="517" class="acc" font-size="19" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Public key info (SPKI)</text><text x="436" y="517" class="acc" font-size="18" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">EC P-256 key A</text><text x="64" y="565" class="ink" font-size="19" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Signature</text><text x="436" y="565" class="bad" font-size="18" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">new signature</text><path d="M450 196 C 500 196, 500 300, 546 300" class="lnacc" marker-end="url(#hs-aracc)"/><path d="M450 496 C 500 496, 500 360, 546 360" class="lnacc" marker-end="url(#hs-aracc)"/><rect x="550" y="280" width="220" height="100" rx="6" class="accbg"/><text x="660.0" y="326.0" class="acc" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">SPKI bytes</text><text x="660.0" y="352.0" class="acc" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">same in both</text><path d="M772 330 H806" class="ln" marker-end="url(#hs-ar)"/><rect x="810" y="280" width="130" height="100" rx="6" class="box"/><text x="875.0" y="326.0" class="ink" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">SHA-256</text><text x="875.0" y="352.0" class="mut" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">then base64</text><path d="M942 330 H976" class="ln" marker-end="url(#hs-ar)"/><rect x="980" y="270" width="190" height="120" rx="6" class="okbg"/><text x="1075" y="314" class="ok" font-size="20" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Your pin</text><text x="1075" y="346" class="ok" font-size="18" text-anchor="middle" font-weight="600" font-family="ui-monospace, SF Mono, Menlo, Consolas, monospace">sha256/</text><text x="1075" y="370" class="ok" font-size="18" text-anchor="middle" font-weight="600" font-family="ui-monospace, SF Mono, Menlo, Consolas, monospace">FgTQKWdu…=</text><text x="560" y="466" class="bad" font-size="20" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Hash of the whole certificate:</text><text x="560" y="494" class="bad" font-size="18" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">changes at every renewal (every 90 days with Let’s Encrypt)</text><text x="560" y="546" class="ok" font-size="20" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Hash of the public key (the pin):</text><text x="560" y="574" class="ok" font-size="18" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">unchanged while the key is reused, e.g. certbot --reuse-key</text></svg></div></figure>
+  </article>
+  <article class="why__item">
+    <div class="why__text" data-in>
+      <h3>It refuses a single pin.</h3>
+      <p>Every host needs two different pins: today's key and a backup kept offline. If one key is lost or leaked, installed apps still reach your server through the other, instead of failing until every user updates. With one pin, <code>PinSet</code> stops you at startup:</p>
+    </div>
+    <figure class="dg-fig"><div class="dg-scroll"><svg class="dg" viewBox="0 0 1200 590" role="img" aria-labelledby="dg-key-rotation-t dg-key-rotation-d" id="dg-key-rotation"><title id="dg-key-rotation-t">Rotating keys with a backup pin</title><desc id="dg-key-rotation-d">Today the server uses key A and app v1 pins A and backup B, kept offline. To rotate, the server switches to B and v1 keeps working because B is pinned. The next release, v2, pins B and a new backup C; both v1 and v2 work through B. With a single pin, rotating would cut off every installed copy.</desc><defs><marker id="kr-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mar"/></marker><marker id="kr-arbad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marbad"/></marker><marker id="kr-arok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marok"/></marker><marker id="kr-aracc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="maracc"/></marker></defs><path d="M60 110 H1140" class="ln" marker-end="url(#kr-ar)"/><circle cx="200" cy="110" r="12" class="acc"/><text x="200" y="76" class="ink" font-size="24" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Today</text><rect x="30" y="150" width="340" height="100" rx="6" class="accbg"/><text x="200.0" y="196.0" class="acc" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server key: A</text><text x="200.0" y="222.0" class="acc" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">A live, B kept offline</text><rect x="30" y="290" width="340" height="96" rx="6" class="okbg"/><text x="200" y="330" class="ink" font-size="21" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">App v1 pins A + B</text><text x="200" y="360" class="ok" font-size="19" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">works through A</text><circle cx="600" cy="110" r="12" class="acc"/><text x="600" y="76" class="ink" font-size="24" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Rotate</text><rect x="430" y="150" width="340" height="100" rx="6" class="accbg"/><text x="600.0" y="196.0" class="acc" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server key: B</text><text x="600.0" y="222.0" class="acc" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">switched to the backup</text><rect x="430" y="290" width="340" height="96" rx="6" class="okbg"/><text x="600" y="330" class="ink" font-size="21" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">App v1 pins A + B</text><text x="600" y="360" class="ok" font-size="19" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">still works through B</text><circle cx="1000" cy="110" r="12" class="acc"/><text x="1000" y="76" class="ink" font-size="24" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Next release</text><rect x="830" y="150" width="340" height="100" rx="6" class="accbg"/><text x="1000.0" y="196.0" class="acc" font-size="22" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Server key: B</text><text x="1000.0" y="222.0" class="acc" font-size="18" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">new backup C kept offline</text><rect x="830" y="290" width="340" height="96" rx="6" class="okbg"/><text x="1000" y="330" class="ink" font-size="21" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">App v1 pins A + B</text><text x="1000" y="360" class="ok" font-size="19" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">works through B</text><rect x="830" y="402" width="340" height="96" rx="6" class="okbg"/><text x="1000" y="442" class="ink" font-size="21" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">App v2 pins B + C</text><text x="1000" y="472" class="ok" font-size="19" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">works through B</text><text x="600" y="560" class="bad" font-size="19" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">With one pin, the rotate step would cut off every installed copy until users update.</text></svg></div></figure>
+    <div class="code why__err" data-ui><pre tabindex="0"><span class="c">Invalid argument(s):</span> pins["api.example.com"] has 1 distinct pin (sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=); every host needs at least two: the current key and a backup key. See "Backup pins" in the README.</pre></div>
+  </article>
+</section>
+
+<section class="plat sec wrap" id="platforms" aria-labelledby="plat-h">
+  <div data-in>
+    <h2 class="sec-head" id="plat-h">Each platform, its own stack</h2>
+    <p class="sec-intro">The pin is checked by the stack that sends the request. Hosts that aren't in <code>pins</code> get normal certificate validation, exactly as with a plain client.</p>
+  </div>
+  <figure class="dg-fig dg-fig--plat"><div class="dg-scroll"><svg class="dg" viewBox="0 0 1200 580" role="img" aria-labelledby="dg-platform-paths-t dg-platform-paths-d" id="dg-platform-paths"><title id="dg-platform-paths-t">How each platform checks the pin</title><desc id="dg-platform-paths-d">iOS and macOS: PinnedClient, URLSession through cupertino_http, the system trust evaluation (trust store, hostname, expiry), then a pin check against any certificate in the chain, then the request on the same connection. Android, Linux and Windows: PinnedClient, dart:io HttpClient, no CA trust for pinned hosts, a pin check on the leaf key and its validity dates, then the request. Web: UnsupportedError.</desc><defs><marker id="pf-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mar"/></marker><marker id="pf-arbad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marbad"/></marker><marker id="pf-arok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="marok"/></marker><marker id="pf-aracc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="maracc"/></marker></defs><text x="40" y="50" class="ink" font-size="24" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">iOS, macOS</text><rect x="40" y="72" width="160" height="104" rx="6" class="box"/><text x="120.0" y="120.0" class="ink" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">PinnedClient</text><text x="120.0" y="146.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">your code</text><path d="M202 124 H226" class="ln" marker-end="url(#pf-ar)"/><rect x="230" y="72" width="210" height="104" rx="6" class="box"/><text x="335.0" y="120.0" class="ink" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">URLSession</text><text x="335.0" y="146.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">via cupertino_http</text><path d="M442 124 H466" class="ln" marker-end="url(#pf-ar)"/><rect x="470" y="72" width="250" height="104" rx="6" class="box"/><text x="595.0" y="120.0" class="ink" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">System trust</text><text x="595.0" y="146.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">store, hostname, expiry</text><path d="M722 124 H746" class="ln" marker-end="url(#pf-ar)"/><rect x="750" y="72" width="210" height="104" rx="6" class="accbg"/><text x="855.0" y="120.0" class="acc" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Pin check</text><text x="855.0" y="146.0" class="acc" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">any cert in the chain</text><path d="M962 124 H986" class="ln" marker-end="url(#pf-ar)"/><rect x="990" y="72" width="160" height="104" rx="6" class="okbg"/><text x="1070.0" y="120.0" class="ok" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Request</text><text x="1070.0" y="146.0" class="ok" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">same connection</text><text x="40" y="240" class="ink" font-size="24" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Android, Linux, Windows</text><rect x="40" y="262" width="160" height="104" rx="6" class="box"/><text x="120.0" y="310.0" class="ink" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">PinnedClient</text><text x="120.0" y="336.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">your code</text><path d="M202 314 H226" class="ln" marker-end="url(#pf-ar)"/><rect x="230" y="262" width="210" height="104" rx="6" class="box"/><text x="335.0" y="310.0" class="ink" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">dart:io</text><text x="335.0" y="336.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">HttpClient</text><path d="M442 314 H466" class="ln" marker-end="url(#pf-ar)"/><rect x="470" y="262" width="250" height="104" rx="6" class="box"/><text x="595.0" y="310.0" class="mut" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">No CA trust</text><text x="595.0" y="336.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">the pin replaces it</text><path d="M722 314 H746" class="ln" marker-end="url(#pf-ar)"/><rect x="750" y="262" width="210" height="104" rx="6" class="accbg"/><text x="855.0" y="310.0" class="acc" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Pin check</text><text x="855.0" y="336.0" class="acc" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">leaf key + its dates</text><path d="M962 314 H986" class="ln" marker-end="url(#pf-ar)"/><rect x="990" y="262" width="160" height="104" rx="6" class="okbg"/><text x="1070.0" y="310.0" class="ok" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Request</text><text x="1070.0" y="336.0" class="ok" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">same connection</text><text x="40" y="430" class="ink" font-size="24" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Web</text><rect x="40" y="452" width="160" height="104" rx="6" class="box"/><text x="120.0" y="500.0" class="ink" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">PinnedClient</text><text x="120.0" y="526.0" class="mut" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">your code</text><path d="M202 504 H226" class="ln" marker-end="url(#pf-ar)"/><rect x="230" y="452" width="490" height="104" rx="6" class="badbg"/><text x="475.0" y="500.0" class="bad" font-size="20" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">UnsupportedError</text><text x="475.0" y="526.0" class="bad" font-size="17" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">browsers don’t let pages pin</text></svg></div></figure>
+  <div class="pt-wrap">
+    <table class="pt rows">
+      <caption class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">How pinned_http checks pins on each platform</caption>
+      <thead><tr><th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Question</span></th><th scope="col">iOS, macOS</th><th scope="col">Android, Linux, Windows</th><th scope="col">Web</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Stack</th><td data-col="iOS, macOS">URLSession, through cupertino_http 3.2.0 or later</td><td data-col="Android, Linux, Windows">dart:io HttpClient</td><td data-col="Web">Not supported: browsers don't let pages pin. PinnedClient throws UnsupportedError.</td></tr>
+        <tr><th scope="row">Runs first</th><td data-col="iOS, macOS">The system's trust evaluation: trust store, hostname, expiry</td><td data-col="Android, Linux, Windows">Nothing else: for pinned hosts the pin replaces CA trust</td><td data-col="Web">Not applicable</td></tr>
+        <tr><th scope="row">Key that must be pinned</th><td data-col="iOS, macOS">Any certificate in the chain: leaf, intermediate or root</td><td data-col="Android, Linux, Windows">The leaf, which must also be inside its validity dates</td><td data-col="Web">Not applicable</td></tr>
+        <tr><th scope="row">When it checks</th><td data-col="iOS, macOS">One trust challenge per session and host</td><td data-col="Android, Linux, Windows">Every new TLS connection; a reused keep-alive connection was checked when it opened</td><td data-col="Web">Not applicable</td></tr>
+        <tr><th scope="row">HTTP versions</th><td data-col="iOS, macOS">What URLSession negotiates, HTTP/2 included</td><td data-col="Android, Linux, Windows">HTTP/1.1 in v0.1</td><td data-col="Web">Not applicable</td></tr>
+        <tr><th scope="row">Proxy settings</th><td data-col="iOS, macOS">The system's</td><td data-col="Android, Linux, Windows">findProxy, if you set it</td><td data-col="Web">Not applicable</td></tr>
+      </tbody>
+    </table>
+    <p class="pt-foot">On every platform: redirects are checked hop by hop, plain <code>http://</code> to a pinned host is refused, and a mismatch throws <code>PinMismatchException</code>, an <code>http.ClientException</code>, so existing <code>catch</code> blocks keep working.</p>
+  </div>
+</section>
+
+<section class="cli sec wrap" id="pins" aria-labelledby="cli-h">
+  <div class="cli__top" data-in>
+    <h2 class="sec-head" id="cli-h"><span>Your pins,</span> in one command</h2>
+    <a class="btn btn--plain" href="https://github.com/brahim-guaali/pinned_http#getting-your-pins">Read the full guide</a>
+  </div>
+  <div class="cli__body">
+    <div class="tabs" role="tablist" aria-label="Ways to get a pin">
+      <button class="tab" role="tab" id="t-host" aria-controls="p-host" aria-selected="true">From a host<small>the pins CLI</small></button>
+      <button class="tab" role="tab" id="t-pem" aria-controls="p-pem" aria-selected="false" tabindex="-1">From a PEM file<small>no network needed</small></button>
+      <button class="tab" role="tab" id="t-ssl" aria-controls="p-ssl" aria-selected="false" tabindex="-1">With openssl<small>check a pin yourself</small></button>
+      <button class="tab" role="tab" id="t-bak" aria-controls="p-bak" aria-selected="false" tabindex="-1">A backup key<small>required, kept offline</small></button>
+    </div>
+    <div>
+      <div class="panel" role="tabpanel" id="p-host" aria-labelledby="t-host">
+        <div class="code code--cmd" data-ui><pre tabindex="0"><code>dart run pinned_http:pins api.example.com</code></pre><button class="copy" type="button">Copy</button></div>
+        <div class="code out" data-ui><pre tabindex="0"><code>Pins for api.example.com:443 (leaf first)
+
+leaf  sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=
+      CN=api.example.com  (expires 2027-02-27)
+ca 1  sha256/s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=
+      C=US, O=Let's Encrypt, CN=YE2</code></pre></div>
+        <p>The whole chain needs <code>openssl</code> on your PATH; without it you get the leaf only. If the chain isn't trusted from where you run it (you may be behind a proxy yourself), it says so.</p>
+      </div>
+      <div class="panel" role="tabpanel" id="p-pem" aria-labelledby="t-pem" hidden>
+        <div class="code code--cmd"><pre tabindex="0"><code>dart run pinned_http:pins --file cert.pem</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>Reads a certificate you already have, for example from your server or your CDN's dashboard, and prints the same pins.</p>
+      </div>
+      <div class="panel" role="tabpanel" id="p-ssl" aria-labelledby="t-ssl" hidden>
+        <div class="code"><pre tabindex="0"><code>openssl x509 -in cert.pem -pubkey -noout \
+  | openssl pkey -pubin -outform der \
+  | openssl dgst -sha256 -binary | base64</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>The pin is the SHA-256 of the certificate's public key info, in base64, with <code>sha256/</code> in front. You don't need the package to check it.</p>
+      </div>
+      <div class="panel" role="tabpanel" id="p-bak" aria-labelledby="t-bak" hidden>
+        <div class="code"><pre tabindex="0"><code>openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out backup.key
+openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary | base64</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>Generate a second key pair now, store it offline and pin its hash next to today's key. When you rotate, the server switches to the backup and the next release adds a new backup. Pin the leaf plus a backup on every platform: intermediate and root pins work on iOS and macOS only.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="lim sec wrap" id="limits" aria-labelledby="lim-h">
+  <div data-in>
+    <h2 class="sec-head" id="lim-h">What pinning doesn't do</h2>
+    <p class="sec-intro">Pinning stops attackers on the network. It is not a lock on the app itself. Be honest about your threat model.</p>
+  </div>
+  <div class="lim__grid">
+    <ul class="qs">
+      <li><button class="q" type="button" aria-expanded="true" aria-controls="a1">Does it stop a proxy whose CA the phone trusts?</button>
+        <div class="a" id="a1"><p><span class="yes">Yes.</span> Public Wi-Fi, a debugging or corporate proxy with an installed CA, a mis-issued certificate: none of them holds your server's private key, so the handshake fails.</p></div></li>
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a2">Does it stop someone who controls the phone?</button>
+        <div class="a" id="a2"><p><span class="no">No.</span> On a rooted or jailbroken phone, tools like Frida can patch the check out of the running app in minutes. Pinning raises the cost of reading your traffic; it doesn't keep secrets.</p><p>Never ship a secret in the app that you wouldn't want users to read.</p></div></li>
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a3">Does it work in Flutter web?</button>
+        <div class="a" id="a3"><p><span class="no">No.</span> Browsers don't let pages pin. PinnedClient throws UnsupportedError on the web.</p></div></li>
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a4">Does it replace TLS set up properly on my server?</button>
+        <div class="a" id="a4"><p><span class="no">No.</span> It adds to normal TLS hygiene; it doesn't replace it. On iOS and macOS the system's own checks still run first.</p></div></li>
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a5">HTTP/2 or HTTP/3 on Android?</button>
+        <div class="a" id="a5"><p><span class="no">Not yet.</span> Android uses dart:io, so HTTP/1.1. Cronet, with HTTP/2 and HTTP/3, is the next step.</p></div></li>
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a6">What about a redirect to another host?</button>
+        <div class="a" id="a6"><p>Same-host redirects work. On the dart:io path, a redirect from a pinned host to an unpinned one fails, because the pinned connection trusts no CA.</p></div></li>
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a7">What if my server's key changes?</button>
+        <div class="a" id="a7"><p>If the new key isn't one of your pins, requests throw PinMismatchException. That's why a backup pin is required: rotate to the key you already pinned. Don't retry the request on an unpinned client.</p></div></li>
+    </ul>
+    <div class="pane-a" aria-live="polite" id="pane-a"></div>
+  </div>
+</section>
+
+<section class="road sec wrap" id="next" aria-labelledby="road-h">
+  <h2 class="sec-head" id="road-h" data-in><span>Coming next</span></h2>
+  <ul class="road__list">
+    <li data-in>
+      <h3>Cronet on Android, with HTTP/2 and HTTP/3</h3>
+      <p>Pinning over Cronet needs a public-key pins API in <code>cronet_http</code>. Its bindings already contain <code>addPublicKeyPins</code>; exposing it upstream is the first step.</p>
+    </li>
+    <li data-in>
+      <h3>Report-only mode</h3>
+      <p>Log every mismatch without blocking, so you can compare pins against real traffic before you enforce them. Today, <code>onPinCheck</code> already reports every check.</p>
+    </li>
+    <li data-in>
+      <h3>Pin expiry dates</h3>
+      <p>Stop enforcing a pin set after a date you choose, so an old install that was never updated doesn't lose its server for good.</p>
+    </li>
+  </ul>
+</section>
+</main>
+
+<footer class="foot" aria-label="About pinned_http">
+  <div class="tile tile--stmt">
+    <p class="big">Public-key pinning for package:http, checked on the connection that carries the request.</p>
+    <small>Version 0.1.0 · BSD-3-Clause license</small>
+  </div>
+  <nav class="tile tile--nav" aria-label="Project links">
+    <ul>
+      <li><a class="link" href="https://github.com/brahim-guaali/pinned_http">Source on GitHub</a></li>
+      <li><a class="link" href="https://pub.dev/packages/pinned_http">pub.dev</a></li>
+      <li><a class="link" href="https://github.com/brahim-guaali/pinned_http/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a class="link" href="https://github.com/brahim-guaali/pinned_http/issues">Issues</a></li>
+    </ul>
+  </nav>
+  <div class="tile tile--who">
+    <small>Made by</small>
+    <p><a class="link" href="https://github.com/brahim-guaali">Brahim Guaali</a></p>
+  </div>
+  <div class="tile tile--add">
+    <small>Install</small>
+    <div class="code code--cmd"><pre tabindex="0"><code>dart pub add pinned_http</code></pre><button class="copy" type="button">Copy</button></div>
+  </div>
+  <div class="tile tile--mark" aria-hidden="true"><span>pinned_http</span></div>
+  <a class="tile tile--go" href="https://pub.dev/packages/pinned_http">
+    Add it to your app
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><path d="M14 42 L42 14 M20 14 H42 V36" fill="none" stroke="currentColor" stroke-width="4"/></svg>
+  </a>
+</footer>
+
+<script>
+(function () {
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Copy buttons
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.setAttribute('aria-label', 'Copy code');
+    b.addEventListener('click', function () {
+      var text = b.parentNode.querySelector('pre').innerText.replace(/\s+$/, '');
+      var done = function () {
+        b.textContent = 'Copied'; b.setAttribute('data-done', '');
+        setTimeout(function () { b.textContent = 'Copy'; b.removeAttribute('data-done'); }, 1600);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else { fallback(); }
+      function fallback() {
+        var t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', '');
+        t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select();
+        try { document.execCommand('copy'); done(); } catch (e) {} document.body.removeChild(t);
+      }
+    });
+  });
+
+  // Live demo: what mitmproxy sees
+  var demo = document.getElementById('demo');
+  var state = { client: 'plain', os: 'ios' };
+  var LOG = {
+    plain: {
+      proxy: 'client connect\nGET https://httpbin.org/get\n    authorization: <span class="tok">Bearer demo-token-123</span>\n<< <span class="bad">200 OK</span>',
+      app: { ios: 'http.Client()\n  .get(httpbin.org/get)\n\n<span class="dim">trust store: proxy CA accepted</span>\nstatus 200', android: 'IOClient(HttpClient(\n  context: proxyCA))\n  .get(httpbin.org/get)\n\n<span class="dim">proxy CA accepted</span>\nstatus 200' },
+      status: 'Intercepted: the token is in the proxy’s log'
+    },
+    pinned: {
+      proxy: 'client connect\n<span class="ok">Client TLS handshake failed.</span>\n<span class="ok">The client disconnected during\nthe handshake.</span>\nclient disconnect',
+      app: { ios: 'PinnedClient(pins: …)\n  .get(httpbin.org/get)\n\n<span class="ok">PinMismatchException:</span>\nCertificate pin mismatch for\nhttpbin.org', android: 'PinnedClient(pins: …)\n  .get(httpbin.org/get)\n\n<span class="ok">PinMismatchException:</span>\nCertificate pin mismatch for\nhttpbin.org' },
+      status: 'Blocked: the request never left the app'
+    }
+  };
+  function render(animate) {
+    var l = LOG[state.client];
+    var p = document.getElementById('demo-proxy'), a = document.getElementById('demo-app');
+    p.innerHTML = l.proxy; a.innerHTML = l.app[state.os];
+    document.getElementById('demo-stack').textContent = state.os === 'ios' ? 'iOS · URLSession' : 'Android · dart:io';
+    document.getElementById('demo-status').textContent = l.status;
+    demo.setAttribute('data-state', state.client === 'plain' ? 'open' : 'pinned');
+    if (animate && !reduce) [p, a].forEach(function (el) { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); });
+    demo.querySelectorAll('[data-client]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.client === state.client); });
+    demo.querySelectorAll('[data-os]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.os === state.os); });
+  }
+  demo.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.client) state.client = b.dataset.client;
+    if (b.dataset.os) state.os = b.dataset.os;
+    render(true);
+  });
+  render(false);
+  // Flip once on load so the difference is seen without a click
+  if (!reduce) setTimeout(function () { if (state.client === 'plain' && !demo.matches(':hover')) { state.client = 'pinned'; render(true); } }, 2600);
+
+  // Entrances
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
+    es.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+  }, { rootMargin: '0px 0px 0px 0px' }) : null;
+  document.querySelectorAll('[data-in], .rows').forEach(function (el) { io ? io.observe(el) : el.classList.add('in'); });
+  document.querySelectorAll('.rows tbody tr').forEach(function (tr, i) { tr.style.transitionDelay = (i * 0.06) + 's'; });
+
+  // Tabs
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  function selectTab(t, focus) {
+    tabs.forEach(function (x) {
+      var on = x === t; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1;
+      document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) t.focus();
+    var p = document.getElementById(t.getAttribute('aria-controls'));
+    if (!reduce) { p.classList.remove('swap'); void p.offsetWidth; p.style.animation = 'swap .35s cubic-bezier(.16,1,.3,1)'; setTimeout(function () { p.style.animation = ''; }, 400); }
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { selectTab(t); });
+    t.addEventListener('keydown', function (e) {
+      var k = e.key, n = null;
+      if (k === 'ArrowDown' || k === 'ArrowRight') n = tabs[(i + 1) % tabs.length];
+      if (k === 'ArrowUp' || k === 'ArrowLeft') n = tabs[(i - 1 + tabs.length) % tabs.length];
+      if (k === 'Home') n = tabs[0]; if (k === 'End') n = tabs[tabs.length - 1];
+      if (n) { e.preventDefault(); selectTab(n, true); }
+    });
+  });
+
+  // Limits: question index with one answer pane (wide), accordion (narrow)
+  var grid = document.querySelector('.lim__grid'), pane = document.getElementById('pane-a');
+  var qs = Array.prototype.slice.call(document.querySelectorAll('.q'));
+  grid.classList.add('enhanced');
+  function pick(q) {
+    qs.forEach(function (x) {
+      var on = x === q; x.setAttribute('aria-expanded', on);
+      document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+    });
+    pane.innerHTML = document.getElementById(q.getAttribute('aria-controls')).innerHTML;
+    if (!reduce) { pane.classList.remove('swap'); void pane.offsetWidth; pane.classList.add('swap'); }
+  }
+  var wide = window.matchMedia('(min-width: 1081px)');
+  qs.forEach(function (q) {
+    q.addEventListener('click', function () { pick(q); });
+    q.addEventListener('mouseenter', function () { if (wide.matches) pick(q); });
+    q.addEventListener('focus', function () { if (wide.matches) pick(q); });
+  });
+  pick(qs[0]);
+})();
+</script>
+</body>
+</html>

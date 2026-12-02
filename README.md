@@ -2,9 +2,12 @@
 
 [![pub package](https://img.shields.io/pub/v/pinned_http.svg)](https://pub.dev/packages/pinned_http)
 [![CI](https://github.com/brahim-guaali/pinned_http/actions/workflows/ci.yml/badge.svg)](https://github.com/brahim-guaali/pinned_http/actions/workflows/ci.yml)
+[![Project page](https://img.shields.io/badge/site-project%20page-0a7)](https://brahim-guaali.github.io/pinned_http/)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 
 Your app's traffic stays between your app and your server, even on hotel Wi-Fi or behind a proxy whose certificate was installed on the phone.
+
+![An unpinned client leaks the bearer token to a proxy; PinnedClient is blocked](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/before-after.svg)
 
 `pinned_http` pins your server's **public key** for [`package:http`](https://pub.dev/packages/http) and checks it **on the connection that carries the request**: `URLSession` on iOS and macOS, `dart:io` on Android, Linux and Windows.
 
@@ -70,9 +73,18 @@ Pinning in Flutter has had two common weaknesses:
 - **The check runs on a different connection.** Some packages open a separate connection to look at the certificate, then send the request on another. An attacker can let the check through and intercept the real request.
 - **The whole certificate is hashed.** Every renewal (every 90 days with Let's Encrypt) breaks the app unless a new pin ships first.
 
+
+![Check-then-send uses two connections and leaks; pinned_http checks the one that carries the request](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/separate-vs-same-connection.svg)
+
 `pinned_http` checks the certificate of the connection that carries the request, and pins the **public key** (the SPKI, the part of the certificate that holds it). The key survives renewals as long as the server reuses it.
 
+![Certificate to SubjectPublicKeyInfo to SHA-256 to a sha256/ pin; a renewal with the same key keeps the pin](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/what-gets-hashed.svg)
+
+
 ## How it works
+
+![iOS: URLSession, system trust, then a pin anywhere in the chain. Android: dart:io, leaf key check](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/platform-paths.svg)
+
 
 | | iOS, macOS | Android, Linux, Windows |
 |---|---|---|
@@ -101,6 +113,8 @@ Every host needs at least **two different pins**. `PinnedClient` throws `Argumen
 If you pin one key and it is lost, leaked or rotated, every installed copy of your app stops talking to your server until users update, and some never do.
 
 **Rotating keys:**
+
+![Key A live with backup B pinned; the server switches to B; the next release pins B and a new C](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/key-rotation.svg)
 
 1. Today: the server uses key A; the app pins A and B (B kept offline).
 2. Rotation: switch the server to key B. Apps already in users' hands keep working.
