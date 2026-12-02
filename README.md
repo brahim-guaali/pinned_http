@@ -1,46 +1,24 @@
 # pinned_http
 
-Certificate pinning by public key (SPKI) for [`package:http`](https://pub.dev/packages/http), checked by the same HTTP stack that sends your requests.
+[![pub package](https://img.shields.io/pub/v/pinned_http.svg)](https://pub.dev/packages/pinned_http)
+[![CI](https://github.com/brahim-guaali/pinned_http/actions/workflows/ci.yml/badge.svg)](https://github.com/brahim-guaali/pinned_http/actions/workflows/ci.yml)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 
-```dart
-import 'package:pinned_http/pinned_http.dart';
+Your app's traffic stays between your app and your server, even on hotel Wi-Fi or behind a proxy whose certificate was installed on the phone.
 
-final client = PinnedClient(pins: {
-  'api.example.com': [
-    'sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=', // current key
-    'sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=', // backup key, kept offline
-  ],
-});
+`pinned_http` pins your server's **public key** for [`package:http`](https://pub.dev/packages/http) and checks it **on the connection that carries the request**: `URLSession` on iOS and macOS, `dart:io` on Android, Linux and Windows.
 
-final response = await client.get(Uri.parse('https://api.example.com/me'));
+## Install
+
+```sh
+dart pub add pinned_http
 ```
 
-`PinnedClient` is an `http.Client`, so it drops in wherever you already use one, including packages that accept a client.
+Requires Dart 3.10 (Flutter 3.38) or later.
 
-## Why
+## Getting started
 
-A TLS connection is trusted when its certificate chains to any of the ~150 certificate authorities the device trusts. Anyone who can add one more (a corporate proxy, a debugging proxy whose CA was installed, a compromised or coerced CA) can read and change your app's traffic. Pinning narrows "any trusted CA" down to "these specific keys".
-
-Pinning in Flutter has had two problems:
-
-- Packages that pin often open a **separate** connection to check the certificate, then send the request on another one. An attacker can let the check through and intercept the real request.
-- Many hash the **whole certificate**, so every renewal (every 90 days with Let's Encrypt) breaks the app unless it ships a new pin first.
-
-`pinned_http` checks the certificate of the connection that carries the request, and pins the **public key**, which survives renewals as long as the key is reused.
-
-## How it works
-
-| Platform | Stack | What is checked |
-|---|---|---|
-| iOS, macOS | `URLSession`, through [`cupertino_http`](https://pub.dev/packages/cupertino_http) ≥ 3.2.0 | The system's normal trust evaluation runs first (trust store, hostname, expiry). Then one certificate in the chain (leaf, intermediate or root) must have a pinned key. |
-| Android, Linux, Windows | `dart:io` `HttpClient` | The leaf certificate's key must be pinned and the leaf must be within its validity dates. For pinned hosts no CA is consulted: the pin replaces CA trust. |
-| Web | — | Not supported. Browsers do not let pages pin; `PinnedClient` throws `UnsupportedError`. |
-
-Hosts that are not in `pins` get normal certificate validation, exactly as with a plain client.
-
-On the dart:io path, the check runs for **every new TLS connection** (a reused keep-alive connection is not checked again, because it was checked when it opened). The pins are looked up by the host in the request URL; the name inside the certificate is not compared. Matching the key is what proves the server's identity: the TLS handshake fails unless the server holds the private key behind the pinned public key.
-
-## Getting your pins
+**1. Get your server's pin.** Run this from your app's folder:
 
 ```sh
 dart run pinned_http:pins api.example.com
@@ -55,9 +33,84 @@ ca 1  sha256/s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=
       C=US, O=Let's Encrypt, CN=YE2
 ```
 
-It also reads a PEM file: `dart run pinned_http:pins --file cert.pem`. The whole chain needs `openssl` on your `PATH`; without it you get the leaf only.
+Use the `leaf` line. Better still, compute it from your own key file (see [Getting pins safely](#getting-pins-safely)).
 
-You can check a pin with openssl alone:
+**2. Make a backup key and get its pin.** Keep `backup.key` offline, somewhere safe.
+
+```sh
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out backup.key
+openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary | base64
+```
+
+**3. Pin both.**
+
+```dart
+import 'package:pinned_http/pinned_http.dart';
+
+final client = PinnedClient(pins: {
+  'api.example.com': [
+    'sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=', // current key
+    'sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=', // backup key
+  ],
+});
+
+final response = await client.get(Uri.parse('https://api.example.com/me'));
+```
+
+`PinnedClient` is an `http.Client`, so it works wherever you already pass one, including packages that accept a client.
+
+Keys of the map are **host names only**: no scheme, no port. `*.example.com` covers one level of subdomains (`a.example.com`) but not `example.com` itself; list both if you need both. Internationalized names go in punycode (`xn--…`).
+
+## Why
+
+A TLS connection is trusted when its certificate chains to any of the roughly 150 certificate authorities the device trusts. Anyone who can add one more can read and change your app's traffic: a debugging proxy whose CA was installed, a corporate proxy, a mis-issued certificate. Pinning narrows "any trusted CA" down to "these keys".
+
+Pinning in Flutter has had two common weaknesses:
+
+- **The check runs on a different connection.** Some packages open a separate connection to look at the certificate, then send the request on another. An attacker can let the check through and intercept the real request.
+- **The whole certificate is hashed.** Every renewal (every 90 days with Let's Encrypt) breaks the app unless a new pin ships first.
+
+`pinned_http` checks the certificate of the connection that carries the request, and pins the **public key** (the SPKI, the part of the certificate that holds it). The key survives renewals as long as the server reuses it.
+
+## How it works
+
+| | iOS, macOS | Android, Linux, Windows |
+|---|---|---|
+| Stack | `URLSession` via [`cupertino_http`](https://pub.dev/packages/cupertino_http) ≥ 3.2.0 | `dart:io` `HttpClient` |
+| Normal CA validation | Yes, first (trust store, hostname, expiry) | No, for pinned hosts: the pin replaces it |
+| Which certificate must match | Any in the chain (leaf, intermediate or root) | The leaf (the server's own certificate) |
+| When the check runs | Each trust challenge (about once per session and host) | Every new TLS connection |
+| Validity dates | Checked by the system | Checked |
+| HTTP versions | HTTP/1.1, HTTP/2, HTTP/3 | HTTP/1.1 |
+
+Both paths:
+
+- Hosts that are not in `pins` get normal certificate validation, exactly as with a plain client.
+- Plain `http://` requests to a pinned host are refused.
+- Redirects are checked at every hop. A redirect into a pinned host is pin-checked, even when it starts from an unpinned host.
+- A failed check throws `PinMismatchException`.
+
+On the dart:io path, the certificate's name is not compared with the host. The pins are looked up by the host in the request URL, and a match proves the server's identity: the TLS handshake fails unless the server holds the private key behind the pinned public key. This does mean your keys, including the offline backup, are now as sensitive as a certificate authority's.
+
+To run the dart:io path on a Mac (in tests, or to reproduce Android behavior), pass `forceDartIo: true`.
+
+## Backup pins (required)
+
+Every host needs at least **two different pins**. `PinnedClient` throws `ArgumentError` otherwise.
+
+If you pin one key and it is lost, leaked or rotated, every installed copy of your app stops talking to your server until users update, and some never do.
+
+**Rotating keys:**
+
+1. Today: the server uses key A; the app pins A and B (B kept offline).
+2. Rotation: switch the server to key B. Apps already in users' hands keep working.
+3. Next release: pin B and a new backup C. Keep the server on B until almost all users have updated.
+
+Make sure your server or CDN renews certificates **with the same key** (for example `certbot --reuse-key`). If your CDN rotates keys on its own and you cannot control it, pinning the leaf will break your app; do not pin such hosts.
+
+## Getting pins safely
+
+The `pins` command trusts whatever server it reaches. It warns when this machine does not trust the chain (you may be behind an intercepting proxy), but the safest pins come from your own key files:
 
 ```sh
 openssl x509 -in cert.pem -pubkey -noout \
@@ -65,21 +118,9 @@ openssl x509 -in cert.pem -pubkey -noout \
   | openssl dgst -sha256 -binary | base64
 ```
 
-## Backup pins (required)
+`dart run pinned_http:pins --file cert.pem` does the same for every certificate in a PEM file.
 
-Every host needs **at least two different pins**, and `PinSet` throws `ArgumentError` otherwise. If you pin one key and it is lost, leaked or rotated, every installed copy of your app stops talking to your server until users update, and some never do.
-
-1. Pin the key your server uses today (the leaf).
-2. Generate a second key pair now, store it offline, and pin its hash too. When you rotate, the server switches to the backup key and the next app release adds a new backup.
-
-```sh
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out backup.key
-openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary | base64
-```
-
-Make sure your server or CDN renews certificates **with the same key** (for example `certbot --reuse-key`), or pin the backup you will rotate to before you rotate.
-
-Pinning an intermediate or root key works on iOS and macOS only; on Android the leaf must be pinned. Pin the leaf, plus a backup, on every platform.
+The `ca` lines are for reference. An intermediate or root pin works on iOS and macOS only. Intermediates rotate without notice, and a root pin accepts every certificate that CA issues, to anyone.
 
 ## Handling failures
 
@@ -87,12 +128,15 @@ Pinning an intermediate or root key works on iOS and macOS only; on Android the 
 try {
   await client.get(url);
 } on PinMismatchException catch (e) {
-  // e.host, e.presentedPins: someone (or something) is in the middle,
-  // or your server's key changed. Do not retry on another client.
+  // e.host, e.presentedPins
+  // Tell the user the connection can't be verified (another network may
+  // help), log it, and do NOT retry with an unpinned client.
 }
 ```
 
-`PinMismatchException` is an `http.ClientException`, so existing `catch` blocks keep working. To log every check (for metrics, or to compare pins before you enforce them):
+`PinMismatchException` is an `http.ClientException`, so existing `catch` blocks keep working. `presentedPins` holds the checked keys: the whole chain on iOS and macOS, the leaf on dart:io.
+
+To log every check (for metrics, or to compare pins before you rely on them):
 
 ```dart
 PinnedClient(pins: pins, onPinCheck: (check) => log('$check'));
@@ -100,23 +144,37 @@ PinnedClient(pins: pins, onPinCheck: (check) => log('$check'));
 
 ## What pinning does not protect against
 
-Be honest with yourself about the threat model:
-
 - **It stops network attackers**, including ones whose CA the device trusts: public Wi-Fi, a proxy with an installed CA, a mis-issued certificate.
-- **It does not stop someone who controls the device.** On a rooted or jailbroken phone, tools like Frida can patch the check out of the running app in minutes. Pinning raises the cost of looking at your traffic; it is not a secret-keeping mechanism. Never put secrets in the app that you would not want users to read.
-- **It does not replace normal TLS hygiene** on your server, and it does nothing on the web.
+- **It does not stop someone who controls the device.** On a rooted or jailbroken phone, hooking tools can patch the check out of the running app in minutes. Pinning raises the cost of looking at your traffic. **Never put secrets in the app that you would not want users to read.**
+- It does not replace normal TLS hygiene on your server, and it does nothing on the web.
+
+## FAQ
+
+**Does it work with dio?** Not directly: dio has its own adapters. `PinnedClient` is for `package:http` and anything that accepts an `http.Client`.
+
+**Does it support the web?** No. Browsers do not let pages pin; `PinnedClient` throws `UnsupportedError` there.
+
+**HTTP/2 and HTTP/3?** On iOS and macOS, `URLSession` uses them as usual. On Android, v0.1 uses `dart:io` (HTTP/1.1). Pinning over Cronet, with HTTP/2 and HTTP/3, is next.
+
+**How do I turn pinning off in debug builds?** Build a plain `http.Client` in debug and a `PinnedClient` in release. Don't ship a switch that turns pinning off.
+
+**What happens behind a corporate proxy that inspects TLS?** Requests to pinned hosts fail with `PinMismatchException`. That is pinning doing its job; tell those users why.
+
+**How do I test it?** Run [`example/`](example) with mitmproxy: the unpinned client is intercepted, `PinnedClient` is blocked. `tool/selftest.sh` runs the full check on a simulator or emulator.
 
 ## Limits of v0.1
 
-- Android uses `dart:io`, so HTTP/1.1 only. Pinning over Cronet (with HTTP/2 and HTTP/3) needs a public-key-pins API in `cronet_http`; that is the next step.
-- On the dart:io path a redirect from a pinned host to an unpinned host fails (the pinned connection trusts no CA). Same-host redirects work.
-- `findProxy` applies to the dart:io path only. `URLSession` uses the system proxy settings.
+- Android uses `dart:io` (HTTP/1.1, leaf pins only).
+- `findProxy` applies to the dart:io path only. `URLSession` follows the system proxy settings.
+- On dart:io, only `GET` and `HEAD` follow redirects (as `dart:io` itself does). Other methods return the 3xx response.
 - No pin expiry dates and no report-only mode yet.
 
-## Example
+## Words used here
 
-[`example/`](example) sends the same request through an unpinned client and a `PinnedClient` and shows both results. Run it with a proxy such as mitmproxy to watch one get intercepted and the other refuse.
+- **SPKI** (SubjectPublicKeyInfo): the public key inside a certificate, with its algorithm.
+- **Pin:** `sha256/` followed by the base64 SHA-256 hash of an SPKI.
+- **Leaf:** the server's own certificate, as opposed to the intermediate and root certificates that vouch for it.
 
 ## License
 
-BSD-3-Clause.
+BSD-3-Clause. Security issues: see [SECURITY.md](SECURITY.md).

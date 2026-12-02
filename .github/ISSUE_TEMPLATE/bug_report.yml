@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as the README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Please do not open a public issue. Use [private vulnerability reporting](https://github.com/brahim-guaali/pinned_http/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: pinned_http version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Android, iOS, macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the PinCheck lines from onPinCheck if you can. Never paste private keys.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest code that shows it
+      render: dart

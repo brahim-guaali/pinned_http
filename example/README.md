@@ -1,17 +1,36 @@
-# pinned_http_example
+# pinned_http example
 
-A new Flutter project.
+A Flutter app that sends the same request through an unpinned client and a `PinnedClient`, and shows both results.
 
-## Getting Started
+```dart
+final client = PinnedClient(pins: {
+  'httpbin.org': [
+    'sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=', // current key
+    'sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=', // backup key
+  ],
+});
 
-This project is a starting point for a Flutter application.
+try {
+  final r = await client.get(Uri.parse('https://httpbin.org/get'));
+  print('HTTP ${r.statusCode}');
+} on PinMismatchException catch (e) {
+  print('Blocked: ${e.host} presented ${e.presentedPins}');
+}
+```
 
-A few resources to get you started if this is your first Flutter project:
+## Run it
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```sh
+cd example
+flutter run --dart-define=PINS="$(dart run pinned_http:pins httpbin.org | awk '/^leaf/{print $2}'),sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY="
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Watch it block a proxy
+
+1. Start mitmproxy: `mitmdump --mode reverse:https://httpbin.org@8443`.
+2. iOS simulator: trust its CA with `xcrun simctl keychain booted add-root-cert ~/.mitmproxy/mitmproxy-ca-cert.pem`.
+3. Run with `--dart-define=URL=https://localhost:8443/get` and pins for `localhost` set to httpbin.org's pins.
+
+The unpinned client gets a 200 and mitmproxy shows its `Authorization` header. `PinnedClient` is blocked with a pin mismatch.
+
+`lib/selftest.dart` and `../tool/selftest.sh` run every case (proxy, backup pin, intermediate pin, connection reuse) on a simulator or emulator.
