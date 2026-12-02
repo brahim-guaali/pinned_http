@@ -130,7 +130,18 @@ void main() {
     server = await serve('expired-localhost', 'localhost-rsa');
     url = Uri.parse('https://localhost:${server.port}/');
     final c = client([leaf, backup]);
-    await expectLater(c.get(url), throwsA(isA<PinMismatchException>()));
+    // Not a pin mismatch: the key is pinned, the dates are wrong. A plain
+    // client reports an expired certificate as a HandshakeException too.
+    await expectLater(
+      c.get(url),
+      throwsA(
+        isA<HandshakeException>().having(
+          (e) => e.message,
+          'message',
+          contains('expired'),
+        ),
+      ),
+    );
     expect(checks.single.matched, isFalse);
     c.close();
   });

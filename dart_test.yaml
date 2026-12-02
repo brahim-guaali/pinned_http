@@ -1,3 +1,9 @@
+# One test file at a time: the conformance suite's servers bind "localhost",
+# which is ::1 for some and 127.0.0.1 for others, so two files running at
+# once can get the same port number on the two addresses and a request
+# reaches the other file's server.
+concurrency: 1
+
 tags:
   network:
     # Talks to public hosts; skipped unless run with `dart test -P network`.

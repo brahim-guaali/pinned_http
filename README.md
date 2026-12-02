@@ -100,7 +100,7 @@ Both paths:
 - Hosts that are not in `pins` get normal certificate validation, exactly as with a plain client.
 - Plain `http://` requests to a pinned host are refused.
 - Redirects are checked at every hop. A redirect into a pinned host is pin-checked, even when it starts from an unpinned host.
-- A failed check throws `PinMismatchException`.
+- A failed check throws `PinMismatchException`. Other failures keep their usual type: DNS, refused or reset connections and timeouts, and on dart:io a certificate whose key is pinned but whose dates are wrong (a `HandshakeException`, as a plain client gives).
 
 On the dart:io path, the certificate's name is not compared with the host. The pins are looked up by the host in the request URL, and a match proves the server's identity: the TLS handshake fails unless the server holds the private key behind the pinned public key. This does mean your keys, including the offline backup, are now as sensitive as a certificate authority's.
 
@@ -219,7 +219,7 @@ log('stack: ${client.stack.name}'); // cronet, or dartIo after a fallback
 
 - Android uses `dart:io` (HTTP/1.1, leaf pins only) unless the app uses `pinned_http_cronet`.
 - `findProxy` applies to the dart:io path only. `URLSession` follows the system proxy settings.
-- On dart:io, only `GET` and `HEAD` follow redirects (as `dart:io` itself does). Other methods return the 3xx response.
+- On dart:io, redirects follow `HttpClient`'s rules: `GET` and `HEAD` follow every redirect, other methods follow only `303` (as a `GET` without a body) and return other 3xx responses. Request bodies are streamed, never buffered, and `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a redirect leaves the origin.
 - No pin expiry dates and no report-only mode yet.
 
 ## Contributing

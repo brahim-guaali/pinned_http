@@ -96,7 +96,8 @@ class PinnedClient extends http.BaseClient {
   final http.Client _inner;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    // async: a refusal is a failed Future, never a synchronous throw.
     if (request.url.isScheme('http') && pins.isPinned(request.url.host)) {
       throw http.ClientException(
         'Refusing plain http to a pinned host; use https',
