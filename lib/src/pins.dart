@@ -144,6 +144,9 @@ enum PinStack {
 
   /// `URLSession`, through `cupertino_http`: iOS and macOS.
   urlSession,
+
+  /// Cronet, through `cronet_http`: Android.
+  cronet,
 }
 
 /// One pin check, reported to `PinnedClient`'s `onPinCheck`.
@@ -195,5 +198,58 @@ void reportPinCheck(PinCheckCallback? callback, PinCheck check) {
     callback(check);
   } on Object {
     // Never let an observer change the outcome of a check.
+  }
+}
+
+/// The HTTP version one completed request used, reported to `PinnedClient`'s
+/// `onProtocol`.
+class ProtocolReport {
+  /// Creates a report for the request to [url].
+  const ProtocolReport({
+    required this.url,
+    required this.protocol,
+    required this.stack,
+  });
+
+  /// The URL of the request. On the dart:io path, each redirect hop is
+  /// reported with its own URL.
+  final Uri url;
+
+  /// The protocol, normalised to `http/1.1`, `h2` or `h3` (see
+  /// [normalizeProtocol]), or the raw name when the stack reports one this
+  /// package does not know.
+  final String protocol;
+
+  /// The stack that sent the request.
+  final PinStack stack;
+
+  @override
+  String toString() => 'ProtocolReport(${stack.name} $protocol $url)';
+}
+
+/// Called once per completed request with the protocol it used. Exceptions
+/// it throws are ignored, so a bug in logging code cannot break requests.
+typedef ProtocolCallback = void Function(ProtocolReport report);
+
+/// Normalises a protocol name reported by an HTTP stack to `http/1.1`, `h2`
+/// or `h3`. Draft HTTP/3 names (`h3-29`) become `h3`; unknown names are
+/// returned unchanged.
+String normalizeProtocol(String raw) {
+  final p = raw.trim().toLowerCase();
+  if (p == 'http/1.1') return 'http/1.1';
+  if (p == 'h2' || p == 'http/2' || p == 'http/2.0') return 'h2';
+  if (p == 'h3' || p.startsWith('h3-') || p == 'http/3' || p == 'quic') {
+    return 'h3';
+  }
+  return raw;
+}
+
+/// Calls [callback] with [report], ignoring anything it throws.
+void reportProtocol(ProtocolCallback? callback, ProtocolReport report) {
+  if (callback == null) return;
+  try {
+    callback(report);
+  } on Object {
+    // Never let an observer change the outcome of a request.
   }
 }

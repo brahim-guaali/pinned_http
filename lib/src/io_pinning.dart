@@ -1,4 +1,5 @@
 // The dart:io path: Android, Linux, Windows, and anywhere `forceDartIo` is set.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -17,13 +18,18 @@ import 'spki.dart';
 /// routed again: a redirect from an unpinned host into a pinned one is
 /// pin-checked, and one from a pinned host to an unpinned one gets normal
 /// validation.
+///
+/// `HttpClient` speaks HTTP/1.1 only, so `onProtocol` always gets `http/1.1`,
+/// once per hop, when that hop's response body has been read or drained.
 class IoPinnedClient extends http.BaseClient {
   /// Creates the dart:io client for [_pins].
   IoPinnedClient(
     this._pins, {
     PinCheckCallback? onPinCheck,
+    ProtocolCallback? onProtocol,
     String Function(Uri url)? findProxy,
-  }) : _onPinCheck = onPinCheck {
+  }) : _onPinCheck = onPinCheck,
+       _onProtocol = onProtocol {
     final pinned = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..badCertificateCallback = _check;
     final plain = HttpClient();
@@ -37,6 +43,7 @@ class IoPinnedClient extends http.BaseClient {
 
   final PinSet _pins;
   final PinCheckCallback? _onPinCheck;
+  final ProtocolCallback? _onProtocol;
   late final IOClient _pinned;
   late final IOClient _plain;
 
@@ -91,9 +98,10 @@ class IoPinnedClient extends http.BaseClient {
       final response = await _sendOne(hop);
       final location = response.headers['location'];
       if (!follow || !_isRedirect(response.statusCode) || location == null) {
-        return response;
+        return _reportingDone(response, url);
       }
       await response.stream.drain<void>();
+      _report(url);
       if (hops >= request.maxRedirects) {
         throw http.ClientException('Redirect limit exceeded', request.url);
       }
@@ -105,6 +113,36 @@ class IoPinnedClient extends http.BaseClient {
         );
       }
     }
+  }
+
+  void _report(Uri url) => reportProtocol(
+    _onProtocol,
+    ProtocolReport(url: url, protocol: 'http/1.1', stack: PinStack.dartIo),
+  );
+
+  /// [response], with [_report] called once its body has been read.
+  http.StreamedResponse _reportingDone(
+    http.StreamedResponse response,
+    Uri url,
+  ) {
+    if (_onProtocol == null) return response;
+    return http.StreamedResponse(
+      response.stream.transform(
+        StreamTransformer.fromHandlers(
+          handleDone: (sink) {
+            _report(url);
+            sink.close();
+          },
+        ),
+      ),
+      response.statusCode,
+      contentLength: response.contentLength,
+      request: response.request,
+      headers: response.headers,
+      isRedirect: response.isRedirect,
+      persistentConnection: response.persistentConnection,
+      reasonPhrase: response.reasonPhrase,
+    );
   }
 
   static bool _isRedirect(int status) =>

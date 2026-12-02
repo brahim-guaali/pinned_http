@@ -1,0 +1,10 @@
+tags:
+  network:
+    # Talks to public hosts; skipped unless run with `dart test -P network`.
+    skip: 'needs the network: run with dart test -P network'
+
+presets:
+  network:
+    tags:
+      network:
+        skip: false

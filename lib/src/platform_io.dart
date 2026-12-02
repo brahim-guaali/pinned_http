@@ -10,11 +10,23 @@ import 'pins.dart';
 http.Client createPinnedClient(
   PinSet pins, {
   PinCheckCallback? onPinCheck,
+  ProtocolCallback? onProtocol,
   String Function(Uri url)? findProxy,
   required bool forceDartIo,
+  bool preferHttp3 = true,
 }) {
   if (!forceDartIo && (Platform.isIOS || Platform.isMacOS)) {
-    return cupertinoPinnedClient(pins, onPinCheck: onPinCheck);
+    // preferHttp3 has no effect here: see cupertinoPinnedClient.
+    return cupertinoPinnedClient(
+      pins,
+      onPinCheck: onPinCheck,
+      onProtocol: onProtocol,
+    );
   }
-  return IoPinnedClient(pins, onPinCheck: onPinCheck, findProxy: findProxy);
+  return IoPinnedClient(
+    pins,
+    onPinCheck: onPinCheck,
+    onProtocol: onProtocol,
+    findProxy: findProxy,
+  );
 }

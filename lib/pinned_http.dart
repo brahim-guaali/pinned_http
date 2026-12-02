@@ -4,5 +4,13 @@ library;
 
 export 'src/pinned_client.dart' show PinnedClient;
 export 'src/pins.dart'
-    show PinCheck, PinCheckCallback, PinMismatchException, PinSet, PinStack;
+    show
+        PinCheck,
+        PinCheckCallback,
+        PinMismatchException,
+        PinSet,
+        PinStack,
+        ProtocolCallback,
+        ProtocolReport,
+        normalizeProtocol;
 export 'src/spki.dart' show spkiPinOfCertificate;

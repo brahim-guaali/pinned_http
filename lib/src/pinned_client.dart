@@ -34,6 +34,15 @@ class PinnedClient extends http.BaseClient {
   ///   only: no scheme, no port. Validated at once; see [PinSet].
   /// * `onPinCheck`: called after every check, matched or not. Use it to log
   ///   or count checks. Exceptions it throws are ignored.
+  /// * `onProtocol`: called once per completed request with the HTTP version
+  ///   it used (`http/1.1`, `h2` or `h3`) and the stack that sent it.
+  ///   Exceptions it throws are ignored. On the dart:io path it is always
+  ///   `http/1.1`, reported for each redirect hop when its response body has
+  ///   been read.
+  /// * `preferHttp3`: on Cronet (Android), try QUIC (h3) first for pinned
+  ///   hosts. It has no effect on `URLSession`, which moves to h3 by itself
+  ///   once a server advertises it with `Alt-Svc`, nor on dart:io, which
+  ///   speaks HTTP/1.1 only.
   /// * `findProxy`: proxy selection for the dart:io path only (same contract
   ///   as `HttpClient.findProxy`). `URLSession` follows the system settings.
   /// * `forceDartIo`: use the dart:io path on iOS and macOS too, for tests or
@@ -41,20 +50,33 @@ class PinnedClient extends http.BaseClient {
   PinnedClient({
     required Map<String, List<String>> pins,
     PinCheckCallback? onPinCheck,
+    ProtocolCallback? onProtocol,
+    bool preferHttp3 = true,
     String Function(Uri url)? findProxy,
     bool forceDartIo = false,
-  }) : this._(PinSet(pins), onPinCheck, findProxy, forceDartIo);
+  }) : this._(
+         PinSet(pins),
+         onPinCheck,
+         onProtocol,
+         preferHttp3,
+         findProxy,
+         forceDartIo,
+       );
 
   PinnedClient._(
     this.pins,
     PinCheckCallback? onPinCheck,
+    ProtocolCallback? onProtocol,
+    bool preferHttp3,
     String Function(Uri url)? findProxy,
     bool forceDartIo,
   ) : _inner = createPinnedClient(
         pins,
         onPinCheck: onPinCheck,
+        onProtocol: onProtocol,
         findProxy: findProxy,
         forceDartIo: forceDartIo,
+        preferHttp3: preferHttp3,
       );
 
   /// The validated pins.

@@ -9,13 +9,41 @@ import 'spki.dart';
 /// normal evaluation (trust store, hostname, expiry, revocation policy) and
 /// then, for pinned hosts, require one certificate in the evaluated chain to
 /// have a pinned SPKI.
-http.Client cupertinoPinnedClient(PinSet pins, {PinCheckCallback? onPinCheck}) {
+///
+/// [onProtocol] gets the last transaction's `networkProtocolName` once per
+/// request, from the task metrics.
+///
+/// `assumesHTTP3Capable` cannot be set here: `CupertinoClient` builds each
+/// `URLRequest` itself and offers no hook to change it, and
+/// `URLSessionConfiguration` has no HTTP/3 setting. URLSession still moves to
+/// h3 on its own once a server advertises it with `Alt-Svc`.
+http.Client cupertinoPinnedClient(
+  PinSet pins, {
+  PinCheckCallback? onPinCheck,
+  ProtocolCallback? onProtocol,
+}) {
   const performDefault = NSURLSessionAuthChallengeDisposition
       .NSURLSessionAuthChallengePerformDefaultHandling;
   return CupertinoClient.fromSessionConfiguration(
     // Ephemeral: its own in-memory cache, cookie store and TLS session
     // cache, so nothing stored by an unpinned client is served here.
     URLSessionConfiguration.ephemeralSessionConfiguration(),
+    onMetrics: onProtocol == null
+        ? null
+        : (request, task, metrics) {
+            final name =
+                metrics.transactionMetrics.lastOrNull?.networkProtocolName;
+            // No response (TLS or pin failure, cancelled): nothing completed.
+            if (name == null || task.response == null) return;
+            reportProtocol(
+              onProtocol,
+              ProtocolReport(
+                url: request.url,
+                protocol: normalizeProtocol(name),
+                stack: PinStack.urlSession,
+              ),
+            );
+          },
     onChallenge: (session, task, challenge) {
       final space = challenge.protectionSpace;
       if (space.authenticationMethod != NSURLAuthenticationMethodServerTrust ||

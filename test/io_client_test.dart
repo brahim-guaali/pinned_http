@@ -190,6 +190,82 @@ void main() {
     c.close();
   });
 
+  group('onProtocol on dart:io', () {
+    PinnedClient reporting(List<ProtocolReport> into) => PinnedClient(
+      pins: {
+        'localhost': [leaf, backup],
+      },
+      onProtocol: into.add,
+      forceDartIo: true,
+    );
+
+    test('reports http/1.1 once per completed request', () async {
+      final reports = <ProtocolReport>[];
+      final c = reporting(reports);
+      await c.get(url);
+      await c.get(url);
+      expect(reports, hasLength(2));
+      expect(reports.map((r) => r.protocol), everyElement('http/1.1'));
+      expect(reports.map((r) => r.stack), everyElement(PinStack.dartIo));
+      expect(reports.first.url, url);
+      c.close();
+    });
+
+    test('reports only after the body has been read', () async {
+      final reports = <ProtocolReport>[];
+      final c = reporting(reports);
+      final response = await c.send(http.Request('GET', url));
+      expect(reports, isEmpty);
+      await response.stream.drain<void>();
+      expect(reports.single.protocol, 'http/1.1');
+      c.close();
+    });
+
+    test('reports each redirect hop', () async {
+      final redirector = await HttpServer.bind('127.0.0.1', 0);
+      redirector.listen((r) {
+        r.response
+          ..statusCode = 302
+          ..headers.set('location', url.toString())
+          ..close();
+      });
+      final reports = <ProtocolReport>[];
+      final c = reporting(reports);
+      final start = Uri.parse('http://127.0.0.1:${redirector.port}/');
+      expect((await c.get(start)).body, 'ok');
+      expect(reports.map((r) => r.url), [start, url]);
+      c.close();
+      await redirector.close(force: true);
+    });
+
+    test('nothing is reported for a pin mismatch', () async {
+      final reports = <ProtocolReport>[];
+      final c = PinnedClient(
+        pins: {
+          'localhost': [unknownPin, backup],
+        },
+        onProtocol: reports.add,
+        forceDartIo: true,
+      );
+      await expectLater(c.get(url), throwsA(isA<PinMismatchException>()));
+      expect(reports, isEmpty);
+      c.close();
+    });
+
+    test('a throwing onProtocol does not break requests', () async {
+      final c = PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        onProtocol: (_) => throw StateError('logging bug'),
+        forceDartIo: true,
+      );
+      expect((await c.get(url)).body, 'ok');
+      expect((await c.get(url)).body, 'ok');
+      c.close();
+    });
+  });
+
   test('concurrent mismatches all surface as PinMismatchException', () async {
     final c = client([unknownPin, backup]);
     final results = await Future.wait([

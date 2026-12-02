@@ -156,6 +156,24 @@ To log every check (for metrics, or to compare pins before you rely on them):
 PinnedClient(pins: pins, onPinCheck: (check) => log('$check'));
 ```
 
+## Which HTTP version was used
+
+`onProtocol` is called once per completed request with the protocol it used, normalised to `http/1.1`, `h2` or `h3` (a name the package does not know is passed through as is), and the stack that sent it:
+
+```dart
+PinnedClient(
+  pins: pins,
+  onProtocol: (r) => log('${r.url.host} ${r.protocol} via ${r.stack.name}'),
+);
+```
+
+- **iOS and macOS:** the protocol `URLSession` reports in the request's metrics (the last transaction). Requests that fail before a response (a pin mismatch, for example) are not reported.
+- **dart:io:** always `http/1.1`, once per redirect hop, when that hop's response body has been read.
+
+Exceptions thrown by `onProtocol` are ignored, like `onPinCheck`.
+
+`preferHttp3` (default `true`) asks the stack to try HTTP/3 first for pinned hosts. **It only has an effect on Cronet**, which this version does not use yet. On iOS and macOS it does nothing: Apple's switch (`assumesHTTP3Capable`) is set per `URLRequest`, `cupertino_http` builds those requests itself without a way to change them, and `URLSessionConfiguration` has no HTTP/3 setting. `URLSession` still moves to h3 on its own when a server advertises it with an `Alt-Svc` header, on a later connection, not the one that received the header; until then it uses h2. On dart:io it does nothing either: `HttpClient` speaks HTTP/1.1 only.
+
 ## What pinning does not protect against
 
 - **It stops network attackers**, including ones whose CA the device trusts: public Wi-Fi, a proxy with an installed CA, a mis-issued certificate.
@@ -168,7 +186,7 @@ PinnedClient(pins: pins, onPinCheck: (check) => log('$check'));
 
 **Does it support the web?** No. Browsers do not let pages pin; `PinnedClient` throws `UnsupportedError` there.
 
-**HTTP/2 and HTTP/3?** On iOS and macOS, `URLSession` uses them as usual. On Android, v0.1 uses `dart:io` (HTTP/1.1). Pinning over Cronet, with HTTP/2 and HTTP/3, is next.
+**HTTP/2 and HTTP/3?** On iOS and macOS, `URLSession` uses them as usual (see [Which HTTP version was used](#which-http-version-was-used) to check). On Android, v0.1 uses `dart:io` (HTTP/1.1). Pinning over Cronet, with HTTP/2 and HTTP/3, is next.
 
 **How do I turn pinning off in debug builds?** Build a plain `http.Client` in debug and a `PinnedClient` in release. Don't ship a switch that turns pinning off.
 
