@@ -236,6 +236,11 @@ void main() {
     },
   );
 
+  // Windows does not resolve `*.localhost` names, so the front cannot be
+  // reached there; the pinned dart:io path is still covered on Windows by
+  // use_cases_test.dart. Registered conditionally because some upstream
+  // tests set `skip: false`, which overrides a group-level skip.
+  if (Platform.isWindows) return;
   group('pinned dart:io path, through a TLS front', () {
     testRequestBody(_ViaPinnedFront.new);
     testRequestBodyStreamed(_ViaPinnedFront.new);
