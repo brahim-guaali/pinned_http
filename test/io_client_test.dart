@@ -115,7 +115,12 @@ void main() {
       url = Uri.parse('https://localhost:${server.port}/');
       final c = client([expectedPins['other-ec']!, backup]);
       expect((await c.get(url)).body, 'ok');
-      expect(checks.single.host, 'localhost');
+      // BoringSSL (Linux, Windows, Android) calls the callback once per
+      // verification error, so the name mismatch adds a call; each sees the
+      // same leaf and the same URL host.
+      expect(checks, isNotEmpty);
+      expect(checks.map((c) => c.host), everyElement('localhost'));
+      expect(checks.map((c) => c.matched), everyElement(isTrue));
       c.close();
     },
   );
