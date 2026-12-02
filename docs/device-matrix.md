@@ -24,7 +24,7 @@ Run on 2026-12-02 with `tool/selftest.sh` (branch `cronet`), one emulator or sim
 | iPad Pro 11" (M5), iOS 27.0 | URLSession | simulator keychain root | 6 / 6 |
 | iPhone 17 Pro, iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
 | iPad Pro 11" (M5), iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
-| Android 16 (API 36), Google Play | dart:io + Cronet (Play Services) | user CA | 17 / 17, h3 pinned |
+| Android 16 (API 36), Google Play | dart:io + Cronet (Play Services) | user CA | 16 / 16, h3 pinned |
 | Android 16 (API 36), no Google Play (as on Huawei) | dart:io, Cronet unavailable → falls back to pinned dart:io | trusted by the app | 8 / 8 dart:io, fallback as designed |
 | Android 16 (API 36), no Google Play, Cronet bundled (`cronetHttpNoPlay=true`) | Cronet | user CA | 16 / 16, h3 pinned (`h3, h3, h3`) |
 | Android 13 (API 33), Google APIs, rooted | dart:io + Cronet | **system** CA | 16 / 16 |
@@ -40,3 +40,7 @@ Cronet checks the OS trust store before the pins. Android 7.0 does not ship ISRG
 - Real devices (all runs are emulators and simulators).
 - HarmonyOS NEXT (not Android; Flutter support there is a separate port).
 - Flutter web (`PinnedClient` throws: browsers give no access to certificates).
+
+## After the review fixes
+
+The redirect, session and error changes that followed the two reviews were re-run on the iPhone 18 Pro (iOS 27, 6 / 6) and Android 16 with Google Play (16 / 16, h3 pinned), and the URLSession redirect rules were checked against the real network on macOS (`dart test -P network`): a redirect into a host with the wrong pins is blocked, a hop to `http://` on a pinned host is refused, same-origin headers are kept.
