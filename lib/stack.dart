@@ -4,4 +4,5 @@ library;
 
 export 'src/pinned_client.dart' show pinnedClientFromStack;
 export 'src/pins.dart' show reportProtocol;
+export 'src/redirects.dart' show finalResponse, sendFollowingRedirects;
 export 'src/spki.dart' show pinPrefix;

@@ -45,17 +45,30 @@ void main() {
       expect(out.single.includeSubdomains, isTrue);
     });
 
-    test('apex and wildcard merge into one entry', () {
+    test('apex and wildcard with the same pins merge into one entry', () {
       final out = cronetPublicKeyPins(
         PinSet({
           'example.com': [a, b],
-          '*.example.com': [b, c],
+          '*.example.com': [b, a],
         }),
         now: now,
       );
       expect(out.single.host, 'example.com');
       expect(out.single.includeSubdomains, isTrue);
-      expect(out.single.pinsSha256, [raw(a), raw(b), raw(c)]);
+      expect(out.single.pinsSha256, [raw(a), raw(b)]);
+    });
+
+    test('apex and wildcard with different pins throw', () {
+      expect(
+        () => cronetPublicKeyPins(
+          PinSet({
+            'example.com': [a, b],
+            '*.example.com': [b, c],
+          }),
+          now: now,
+        ),
+        throwsArgumentError,
+      );
     });
 
     test('an exact subdomain keeps its own entry', () {
@@ -207,20 +220,69 @@ void main() {
       );
     });
 
-    test('POST gets the 3xx back, body streamed', () async {
+    test('POST gets a 302 back, body streamed; a 303 becomes a GET', () async {
+      final seen = <String>[];
       final client = CronetPinnedClient(
         pins,
         MockClient((r) async {
           expect(r.followRedirects, isFalse);
-          expect(r.body, 'hello');
-          return http.Response('', 303, headers: {'location': '/c'});
+          seen.add('${r.method} ${r.url.path} ${r.body}');
+          return switch (r.url.path) {
+            '/302' => http.Response('', 302, headers: {'location': '/c'}),
+            '/303' => http.Response('', 303, headers: {'location': '/c'}),
+            _ => http.Response('done', 200),
+          };
         }),
       );
-      final r = await client.post(
-        Uri.parse('https://api.example.com/'),
+      final r302 = await client.post(
+        Uri.parse('https://api.example.com/302'),
         body: 'hello',
       );
-      expect(r.statusCode, 303);
+      expect(r302.statusCode, 302);
+      final r303 = await client.post(
+        Uri.parse('https://api.example.com/303'),
+        body: 'hello',
+      );
+      expect(r303.body, 'done');
+      expect(seen, ['POST /302 hello', 'POST /303 hello', 'GET /c ']);
+    });
+
+    test('drops credentials when a redirect leaves the origin', () async {
+      final sent = <String, Map<String, String>>{};
+      final client = CronetPinnedClient(
+        pins,
+        MockClient((r) async {
+          sent[r.url.toString()] = r.headers;
+          return switch (r.url.path) {
+            '/same' => http.Response('', 302, headers: {'location': '/other'}),
+            '/other' => http.Response(
+              '',
+              302,
+              headers: {'location': 'https://cdn.example.net/file'},
+            ),
+            _ => http.Response('ok', 200),
+          };
+        }),
+      );
+      final r = await client.get(
+        Uri.parse('https://api.example.com/same'),
+        headers: {
+          'Authorization': 'Bearer secret',
+          'Cookie': 'session=1',
+          'Accept': 'application/json',
+        },
+      );
+      expect(r.body, 'ok');
+      expect(r.request!.url.path, '/same');
+      final same = sent['https://api.example.com/other']!;
+      expect(same['Authorization'], 'Bearer secret');
+      final cdn = sent['https://cdn.example.net/file']!;
+      expect(
+        cdn.keys.map((k) => k.toLowerCase()),
+        isNot(contains('authorization')),
+      );
+      expect(cdn.keys.map((k) => k.toLowerCase()), isNot(contains('cookie')));
+      expect(cdn['Accept'], 'application/json');
     });
   });
 

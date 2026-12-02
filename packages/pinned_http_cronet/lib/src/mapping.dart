@@ -21,10 +21,10 @@ const errSslPinnedKeyNotInCertChain = -150;
 ///   Cronet has no one-level wildcard, so this is stricter than `PinSet`:
 ///   the apex `example.com` and deeper names (`a.b.example.com`) are pinned
 ///   too, with the same pins.
-/// * When both `example.com` and `*.example.com` are pinned, Cronet takes one
-///   entry per host, so `example.com` gets the union of both pin sets with
-///   `includeSubdomains: true`. Each of those names then accepts the other's
-///   pins as well.
+/// * Pinning both `example.com` and `*.example.com` needs the same pins on
+///   both: Cronet takes one entry per host, so they become one entry with
+///   `includeSubdomains: true`. Different pins on the two would let each name
+///   accept the other's keys, so that throws an [ArgumentError].
 ///
 /// A more specific entry wins in Cronet, so `a.example.com` pinned exactly
 /// keeps its own pins under `*.example.com`.
@@ -34,6 +34,16 @@ List<PublicKeyPins> cronetPublicKeyPins(PinSet pins, {required DateTime now}) {
     final wildcard = name.startsWith('*.');
     final host = wildcard ? name.substring(2) : name;
     final previous = merged[host];
+    if (previous != null &&
+        (previous.$1.length != hostPins.length ||
+            !previous.$1.containsAll(hostPins))) {
+      throw ArgumentError.value(
+        name,
+        'pins',
+        'Cronet cannot pin $host and *.$host with different pins; '
+            'give both the same pins or pin only one of them',
+      );
+    }
     merged[host] = (
       {...?previous?.$1, ...hostPins},
       wildcard || (previous?.$2 ?? false),

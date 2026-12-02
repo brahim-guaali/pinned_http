@@ -33,6 +33,21 @@ Unreleased.
   URLSession path on macOS; use-case tests cover streaming, big bodies,
   redirects, abort, timeouts, error types, wildcards, rotation, isolates and
   200 concurrent requests. `tool/bench.dart` measures latency.
+* Redirects on URLSession and Cronet are now followed by the package, hop by
+  hop, with the dart:io rules (`sendFollowingRedirects`): a hop to `http://`
+  on a pinned host is refused on iOS too, and `Authorization`, `Cookie` and
+  `Proxy-Authorization` are dropped when a hop leaves the origin (Cronet
+  forwarded them before).
+* iOS and macOS: one `URLSession` per distinct set of pins and another for
+  unpinned hosts, so no connection is reused across hosts with other pins; a
+  pinned host whose challenge has no server trust fails closed.
+* dart:io: only a TLS error can become a `PinMismatchException`; a timeout or
+  reset on another request to the same host keeps its own error.
+* Cronet: pinning `example.com` and `*.example.com` with different pins throws
+  an `ArgumentError` (Cronet would merge them).
+* Device matrix (`docs/device-matrix.md`): iOS 26 and 27 on iPhone and iPad,
+  Android 7, 13 and 16, with and without Google Play, mitmproxy with a user
+  and a system CA, HTTP/3 pinned on Cronet.
 * A network test (`dart test -P network`, macOS) checks the URLSession path
   against a public host; it is skipped by default.
 

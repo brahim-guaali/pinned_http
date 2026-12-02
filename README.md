@@ -86,20 +86,25 @@ Pinning in Flutter has had two common weaknesses:
 ![iOS: URLSession, system trust, then a pin anywhere in the chain. Android: dart:io, leaf key check](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/platform-paths.svg)
 
 
-| | iOS, macOS | Android, Linux, Windows |
-|---|---|---|
-| Stack | `URLSession` via [`cupertino_http`](https://pub.dev/packages/cupertino_http) ≥ 3.2.0 | `dart:io` `HttpClient` |
-| Normal CA validation | Yes, first (trust store, hostname, expiry) | No, for pinned hosts: the pin replaces it |
-| Which certificate must match | Any in the chain (leaf, intermediate or root) | The leaf (the server's own certificate) |
-| When the check runs | Each trust challenge (about once per session and host) | Every new TLS connection |
-| Validity dates | Checked by the system | Checked |
-| HTTP versions | HTTP/1.1, HTTP/2, HTTP/3 | HTTP/1.1 |
+| | iOS, macOS | Android with [Cronet](#android-with-cronet) | Android (default, and fallback without Google Play), Linux, Windows |
+|---|---|---|---|
+| Stack | `URLSession` via [`cupertino_http`](https://pub.dev/packages/cupertino_http) ≥ 3.2.0 | Cronet via [`cronet_http`](https://pub.dev/packages/cronet_http) | `dart:io` `HttpClient` |
+| Normal CA validation | Yes, first (trust store, hostname, expiry) | Yes, first | No, for pinned hosts: the pin replaces it |
+| Which certificate must match | Any in the chain (leaf, intermediate or root) | Any in the chain | **The leaf only** |
+| When the check runs | Each trust challenge (about once per session and host) | Every verified connection, inside Cronet | Every new TLS connection |
+| Validity dates | Checked by the system | Checked by Cronet | Checked |
+| HTTP versions | HTTP/1.1, HTTP/2, HTTP/3 | HTTP/1.1, HTTP/2, HTTP/3 | HTTP/1.1 |
+| Cookies, cache | In memory, per session (ephemeral) | Cronet's, in memory | None |
+| Proxy | System settings | System settings | `findProxy` (environment variables by default; the Android system proxy is not read) |
 
-Both paths:
+**Pin the leaf key** (plus its offline backup). It is the only pin all three stacks accept. An intermediate pin passes on iOS and Cronet but fails on the dart:io path, which is what Android devices without Google Play (Huawei) fall back to.
+
+All stacks:
 
 - Hosts that are not in `pins` get normal certificate validation, exactly as with a plain client.
 - Plain `http://` requests to a pinned host are refused.
-- Redirects are checked at every hop. A redirect into a pinned host is pin-checked, even when it starts from an unpinned host.
+- Redirects are followed by the package, one hop at a time, with the same rules everywhere: `GET` and `HEAD` follow every redirect, other methods follow only `303` (as a `GET` without a body) and get other 3xx responses back. A hop to `http://` on a pinned host is refused, a hop into a pinned host is pin-checked even when it starts from an unpinned host, and `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a hop leaves the origin. Other custom credential headers (`X-Api-Key`) are not dropped.
+- On iOS and macOS, each distinct set of pins gets its own `URLSession`, and unpinned hosts another one, so a connection checked for one host is never reused for a host with other pins.
 - A failed check throws `PinMismatchException`. Other failures keep their usual type: DNS, refused or reset connections and timeouts, and on dart:io a certificate whose key is pinned but whose dates are wrong (a `HandshakeException`, as a plain client gives).
 
 On the dart:io path, the certificate's name is not compared with the host. The pins are looked up by the host in the request URL, and a match proves the server's identity: the TLS handshake fails unless the server holds the private key behind the pinned public key. This does mean your keys, including the offline backup, are now as sensitive as a certificate authority's.
@@ -215,12 +220,19 @@ log('stack: ${client.stack.name}'); // cronet, or dartIo after a fallback
 
 **How do I test it?** Run [`example/`](example) with mitmproxy: the unpinned client is intercepted, `PinnedClient` is blocked. `tool/selftest.sh` runs the full check on a simulator or emulator.
 
-## Limits of v0.1
+## Limits and roadmap
 
-- Android uses `dart:io` (HTTP/1.1, leaf pins only) unless the app uses `pinned_http_cronet`.
-- `findProxy` applies to the dart:io path only. `URLSession` follows the system proxy settings.
-- On dart:io, redirects follow `HttpClient`'s rules: `GET` and `HEAD` follow every redirect, other methods follow only `303` (as a `GET` without a body) and return other 3xx responses. Request bodies are streamed, never buffered, and `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when a redirect leaves the origin.
-- No pin expiry dates and no report-only mode yet.
+Found by two independent reviews (a production engineer and a security auditor) and the [device matrix](docs/device-matrix.md). Help is welcome on any of them.
+
+- **No pin expiry, report-only mode or remote switch yet.** A pinned app depends on the server keeping its key (or rotating to the backup). To change pins remotely today, fetch your pin config, build a new `PinnedClient` and swap it in. Cronet pins are given a ten-year expiry.
+- **Settings a real app may need are not exposed yet:** timeouts and connection limits on dart:io (no connect timeout: the operating system's applies), user agent, client certificates (mTLS), iOS background sessions. Set per-request timeouts with `.timeout()` meanwhile.
+- **iOS runs the system trust check in the challenge callback**, on the Dart thread. Measure it on a device if you send many first requests at once.
+- **Errors differ by stack.** On dart:io and Cronet a captive portal or TLS-inspecting proxy gives `PinMismatchException`; on iOS the system rejects it first with its usual error. Cronet does not report the keys it saw (`presentedPins` is empty, `onPinCheck` is not called).
+- **The CLI reads one certificate.** A server with both RSA and ECDSA certificates may show your app the other key: pin from your key files.
+- **Cronet** needs a `cronet_http` release with `publicKeyPins` ([dart-lang/http#2143](https://github.com/dart-lang/http/pull/2143)); until then `pinned_http_cronet` is unpublished. On Android 7.0, Cronet rejects chains its old trust store lacks before it checks pins (see the device matrix).
+- `findProxy` applies to the dart:io path only.
+- No Flutter web: browsers give pages no access to certificates. `PinnedClient` throws `UnsupportedError` there.
+- HarmonyOS NEXT is not Android and is not covered.
 
 ## Contributing
 
