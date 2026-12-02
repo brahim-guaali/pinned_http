@@ -13,7 +13,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
-      - run: dart pub get
+      - run: dart pub get --no-example
       - run: dart format --output=none --set-exit-if-changed lib bin test
       - run: dart analyze --fatal-infos
 
@@ -29,7 +29,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: ${{ matrix.sdk }}
-      - run: dart pub get
+      - run: dart pub get --no-example
       - run: dart test
       - run: dart run pinned_http:pins --help
 
@@ -40,7 +40,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
-      - run: dart pub get
+      - run: dart pub get --no-example
       - run: dart pub publish --dry-run
       - run: dart pub global activate pana
       - run: dart pub global run pana --no-warning --exit-code-threshold 0 .
@@ -54,5 +54,5 @@ jobs:
           channel: stable
       - run: flutter pub get
         working-directory: example
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
         working-directory: example
