@@ -59,6 +59,9 @@ void _ioClientSuite(http.Client Function() factory) {
 void main() {
   group('dart:io path (forceDartIo)', () => _ioClientSuite(_dartIo));
 
+  // Registered only on macOS: some upstream tests pass `skip: false`
+  // explicitly, which would override a group-level skip elsewhere.
+  if (!Platform.isMacOS) return;
   group('URLSession path (default on macOS)', () {
     // The same flags as CupertinoClient.fromSessionConfiguration's run.
     testAll(
@@ -68,5 +71,5 @@ void main() {
       correctlyHandlesNullHeaderValues: false,
       supportsAbort: true,
     );
-  }, skip: Platform.isMacOS ? false : 'URLSession runs on macOS and iOS only');
+  });
 }
