@@ -70,7 +70,8 @@ class PinnedClient extends http.BaseClient {
     bool preferHttp3,
     String Function(Uri url)? findProxy,
     bool forceDartIo,
-  ) : _inner = createPinnedClient(
+  ) : stack = defaultStack(forceDartIo: forceDartIo),
+      _inner = createPinnedClient(
         pins,
         onPinCheck: onPinCheck,
         onProtocol: onProtocol,
@@ -79,8 +80,19 @@ class PinnedClient extends http.BaseClient {
         preferHttp3: preferHttp3,
       );
 
+  PinnedClient._fromStack(this.pins, this._inner, this.stack);
+
   /// The validated pins.
   final PinSet pins;
+
+  /// The HTTP stack that sends this client's requests and enforces its pins.
+  ///
+  /// `PinnedClient` itself picks [PinStack.urlSession] on iOS and macOS and
+  /// [PinStack.dartIo] elsewhere. The `pinned_http_cronet` add-on gives
+  /// [PinStack.cronet] on Android, or [PinStack.dartIo] when Cronet cannot
+  /// start there.
+  final PinStack stack;
+
   final http.Client _inner;
 
   @override
@@ -98,3 +110,16 @@ class PinnedClient extends http.BaseClient {
   @override
   void close() => _inner.close();
 }
+
+/// Wraps [client], which must enforce every pin in [pins] itself, as a
+/// [PinnedClient] reporting [stack].
+///
+/// For add-on packages that bring another HTTP stack (such as
+/// `pinned_http_cronet`). The wrapper only adds what every stack shares:
+/// plain `http://` requests to a pinned host are refused. Exported from
+/// `package:pinned_http/stack.dart`, not from the main library.
+PinnedClient pinnedClientFromStack({
+  required PinSet pins,
+  required http.Client client,
+  required PinStack stack,
+}) => PinnedClient._fromStack(pins, client, stack);

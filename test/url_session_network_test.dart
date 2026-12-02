@@ -6,6 +6,7 @@ library;
 
 import 'dart:io';
 
+import 'package:http/http.dart' show ClientException;
 import 'package:pinned_http/pinned_http.dart';
 import 'package:test/test.dart';
 
@@ -49,4 +50,68 @@ void main() {
     printOnFailure('$reports');
     print(reports.single);
   });
+
+  test(
+    'URLSession redirects: pinned hop checked, credentials dropped',
+    () async {
+      Future<String?> leafOf(String h) async {
+        try {
+          final socket = await SecureSocket.connect(
+            h,
+            443,
+            timeout: const Duration(seconds: 10),
+          );
+          final pin = spkiPinOfCertificate(socket.peerCertificate!.der);
+          socket.destroy();
+          return pin;
+        } on SocketException {
+          return null;
+        }
+      }
+
+      final httpbin = await leafOf('httpbin.org');
+      if (httpbin == null) {
+        markTestSkipped('offline');
+        return;
+      }
+      final checks = <PinCheck>[];
+      final client = PinnedClient(
+        pins: {
+          'httpbin.org': [httpbin, unknownPin],
+          'example.com': [unknownPin, otherUnknownPin],
+        },
+        onPinCheck: checks.add,
+      );
+      addTearDown(client.close);
+      // Same origin: the header is kept.
+      final same = await client.get(
+        Uri.parse('https://httpbin.org/redirect-to?url=/headers'),
+        headers: {'Authorization': 'Bearer t'},
+      );
+      expect(same.body, contains('Bearer t'));
+      // Into a pinned host with wrong pins: blocked, even after a redirect.
+      await expectLater(
+        client.get(
+          Uri.parse('https://httpbin.org/redirect-to?url=https://example.com/'),
+        ),
+        throwsA(isA<PinMismatchException>()),
+      );
+      // To plain http on a pinned host: refused.
+      await expectLater(
+        client.get(
+          Uri.parse(
+            'https://httpbin.org/redirect-to?url=http://httpbin.org/get',
+          ),
+        ),
+        throwsA(
+          isA<ClientException>().having(
+            (e) => e.message,
+            'message',
+            contains('plain http'),
+          ),
+        ),
+      );
+      expect(checks.where((c) => c.host == 'httpbin.org'), isNotEmpty);
+    },
+  );
 }

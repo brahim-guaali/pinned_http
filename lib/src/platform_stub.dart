@@ -2,6 +2,10 @@ import 'package:http/http.dart' as http;
 
 import 'pins.dart';
 
+/// The stack `createPinnedClient` uses here: none on the web.
+PinStack defaultStack({required bool forceDartIo}) =>
+    throw UnsupportedError('pinned_http does not support the web.');
+
 /// Creates the platform client behind `PinnedClient`.
 http.Client createPinnedClient(
   PinSet pins, {

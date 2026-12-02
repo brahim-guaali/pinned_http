@@ -4,11 +4,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cronet_http/cronet_http.dart';
 import 'package:cupertino_http/cupertino_http.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
-import 'package:pinned_http/pinned_http.dart';
+import 'package:pinned_http_cronet/pinned_http_cronet.dart';
 
 const _reverseUrl = String.fromEnvironment('REVERSE_URL'); // mitm reverse proxy
 const _proxy = String.fromEnvironment('PROXY'); // mitm forward proxy (dart:io)
@@ -20,6 +21,13 @@ const _leaf = String.fromEnvironment('LEAF');
 const _inter = String.fromEnvironment('INTER');
 const _backup = String.fromEnvironment('BACKUP');
 const _trustCa = String.fromEnvironment('TRUST_CA_B64');
+// A host that offers HTTP/3, with its pins computed at run time.
+const _h3Url = String.fromEnvironment(
+  'H3_URL',
+  defaultValue: 'https://cloudflare-quic.com/',
+);
+const _h3Leaf = String.fromEnvironment('H3_LEAF');
+const _h3Inter = String.fromEnvironment('H3_INTER');
 const _unknown = 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const _headers = {'Authorization': 'Bearer demo-token-123'};
 
@@ -156,7 +164,106 @@ Future<void> _run() async {
   _log(
     '3 checks: $closeChecks for 3 Connection:close requests, ${checks.length} for 3 more keep-alive requests ($stack)',
   );
+  if (Platform.isAndroid) await _cronet(directHost);
   _log('DONE');
+}
+
+// C: the Cronet path (pinned_http_cronet). Pins are checked inside Cronet,
+// against the whole verified chain, with the local trust anchor bypass off.
+Future<void> _cronet(String directHost) async {
+  Object? fallback;
+  PinnedClient cronet(String host, List<String> pins, {ProtocolCallback? on}) =>
+      cronetPinnedClient(
+        pins: {host: pins},
+        onProtocol: on,
+        onFallback: (e) => fallback = e,
+      );
+
+  final probe = cronet(directHost, [_leaf, _backup]);
+  _log(
+    'C0 stack ${probe.stack.name}'
+    '${fallback == null ? '' : ' (fallback: ${fallback.toString().split('\n').first})'}',
+  );
+  probe.close();
+  if (probe.stack != PinStack.cronet) {
+    _log('FAIL C0: expected cronet, got ${probe.stack.name}');
+    return;
+  }
+
+  if (_reverseUrl.isNotEmpty) {
+    // Needs mitmproxy's CA in the device's user store (debug builds of the
+    // example trust user CAs): normal validation then accepts the proxy, and
+    // only the pins stop it.
+    final h = Uri.parse(_reverseUrl).host;
+    await _case(
+      'C1a unpinned Cronet via mitm (reverse)',
+      'PASS',
+      CronetClient.defaultCronetEngine(),
+      _reverseUrl,
+    );
+    await _case(
+      'C1b pinned Cronet via mitm (reverse)',
+      'BLOCKED',
+      cronet(h, [_leaf, _backup]),
+      _reverseUrl,
+    );
+  }
+  await _case(
+    'C2a Cronet direct, current pin',
+    'PASS',
+    cronet(directHost, [_leaf, _backup]),
+    _direct,
+  );
+  await _case(
+    'C2b Cronet direct, only backup slot matches',
+    'PASS',
+    cronet(directHost, [_unknown, _leaf]),
+    _direct,
+  );
+  await _case(
+    'C2c Cronet direct, no pin matches',
+    'BLOCKED',
+    cronet(directHost, [_unknown, _backup]),
+    _direct,
+  );
+  await _case(
+    'C2d Cronet intermediate pin only (whole chain checked)',
+    'PASS',
+    cronet(directHost, [_unknown, _inter]),
+    _direct,
+  );
+
+  if (_h3Leaf.isNotEmpty && _h3Inter.isNotEmpty) {
+    final protocols = <String>[];
+    final h3Host = Uri.parse(_h3Url).host;
+    final c = cronet(h3Host, [
+      _h3Leaf,
+      _h3Inter,
+    ], on: (r) => protocols.add(r.protocol));
+    try {
+      for (var i = 0; i < 3; i++) {
+        await c.get(Uri.parse(_h3Url));
+      }
+      _log(
+        '${protocols.contains('h3') ? 'OK  ' : 'FAIL'} C3 Cronet h3 pinned '
+        '$h3Host: protocols $protocols',
+      );
+    } on Object catch (e) {
+      _log(
+        'FAIL C3 Cronet h3 pinned $h3Host: ${e.toString().split('\n').first}',
+      );
+    } finally {
+      c.close();
+    }
+    await _case(
+      'C3b Cronet h3 host, no pin matches',
+      'BLOCKED',
+      cronet(h3Host, [_unknown, _backup]),
+      _h3Url,
+    );
+  } else {
+    _log('SKIP C3 h3: no H3_LEAF/H3_INTER (see tool/selftest.sh)');
+  }
 }
 
 void main() {

@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import 'pins.dart';
+import 'redirects.dart';
 import 'spki.dart';
 
 /// Sends requests to pinned hosts through an [HttpClient] that trusts no
@@ -108,7 +109,7 @@ class IoPinnedClient extends http.BaseClient {
       final response = await _sendOne(hop);
       final location = response.headers['location'];
       final next = request.followRedirects && location != null
-          ? _redirectMethod(method, response.statusCode)
+          ? redirectMethod(method, response.statusCode)
           : null;
       if (next == null) {
         return _PinnedResponse(
@@ -130,11 +131,11 @@ class IoPinnedClient extends http.BaseClient {
           target,
         );
       }
-      if (!_sameOrigin(url, target)) {
+      if (!sameOrigin(url, target)) {
         // Credentials stay with the origin they were sent to, as HttpClient
         // and browsers do.
         headers.removeWhere(
-          (k, _) => _credentialHeaders.contains(k.toLowerCase()),
+          (k, _) => credentialHeaders.contains(k.toLowerCase()),
         );
       }
       // The next hop is a GET or HEAD without a body.
@@ -146,11 +147,6 @@ class IoPinnedClient extends http.BaseClient {
     }
   }
 
-  static const _credentialHeaders = {
-    'authorization',
-    'cookie',
-    'proxy-authorization',
-  };
   static const _bodyHeaders = {
     'content-type',
     'content-length',
@@ -158,33 +154,10 @@ class IoPinnedClient extends http.BaseClient {
     'transfer-encoding',
   };
 
-  static bool _sameOrigin(Uri a, Uri b) =>
-      a.scheme == b.scheme &&
-      a.host.toLowerCase() == b.host.toLowerCase() &&
-      a.port == b.port;
-
-  /// The method of the next hop after a [status] answer to [method], or
-  /// `null` when the redirect is not followed. The same rules as
-  /// `HttpClient`: GET and HEAD follow every redirect; any other method
-  /// follows only 303, as a GET without a body.
-  static String? _redirectMethod(String method, int status) {
-    if (!_isRedirect(status)) return null;
-    final m = method.toUpperCase();
-    if (m == 'GET' || m == 'HEAD') return m;
-    return status == 303 ? 'GET' : null;
-  }
-
   void _report(Uri url) => reportProtocol(
     _onProtocol,
     ProtocolReport(url: url, protocol: 'http/1.1', stack: PinStack.dartIo),
   );
-
-  static bool _isRedirect(int status) =>
-      status == 301 ||
-      status == 302 ||
-      status == 303 ||
-      status == 307 ||
-      status == 308;
 
   Future<IOStreamedResponse> _sendOne(_Hop request) async {
     final host = request.url.host.toLowerCase();
@@ -194,8 +167,10 @@ class IoPinnedClient extends http.BaseClient {
     final started = DateTime.now();
     try {
       return await _pinned.send(request);
-    } on Exception {
-      // IOClient passes HandshakeException through unwrapped.
+    } on TlsException {
+      // IOClient passes HandshakeException through unwrapped. Only a TLS
+      // error can be a pin failure: a timeout or reset on another request
+      // to the same host keeps its own error.
       final failure = _mismatches[host];
       if (failure != null && !failure.$1.isBefore(started)) {
         if (failure.$3) {

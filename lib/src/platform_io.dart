@@ -6,6 +6,12 @@ import 'cupertino_pinning.dart';
 import 'io_pinning.dart';
 import 'pins.dart';
 
+/// The stack `createPinnedClient` uses here.
+PinStack defaultStack({required bool forceDartIo}) =>
+    !forceDartIo && (Platform.isIOS || Platform.isMacOS)
+    ? PinStack.urlSession
+    : PinStack.dartIo;
+
 /// Creates the platform client behind `PinnedClient`.
 http.Client createPinnedClient(
   PinSet pins, {
@@ -15,7 +21,7 @@ http.Client createPinnedClient(
   required bool forceDartIo,
   bool preferHttp3 = true,
 }) {
-  if (!forceDartIo && (Platform.isIOS || Platform.isMacOS)) {
+  if (defaultStack(forceDartIo: forceDartIo) == PinStack.urlSession) {
     // preferHttp3 has no effect here: see cupertinoPinnedClient.
     return cupertinoPinnedClient(
       pins,

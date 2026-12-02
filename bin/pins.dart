@@ -79,7 +79,8 @@ Take your pins from your own key files instead (see the README).
 Pin the leaf key (works on every platform) plus a backup key that is not
 in this chain yet: generate the backup key pair now, keep it offline, and
 pin its hash. The "ca" lines are for reference: an intermediate or root
-pin works on iOS and macOS only, intermediates rotate without notice, and
+pin passes on iOS, macOS and Cronet but fails on the dart:io path
+(Android without Cronet), intermediates rotate without notice, and
 a root pin accepts every certificate that CA issues to anyone.''');
 }
 

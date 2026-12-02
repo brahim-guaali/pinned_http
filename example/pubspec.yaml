@@ -36,8 +36,21 @@ dependencies:
   cupertino_icons: ^1.0.8
   pinned_http:
     path: ..
+  pinned_http_cronet:
+    path: ../packages/pinned_http_cronet
+  cronet_http: ^1.10.2
   http: ^1.6.0
   cupertino_http: ^3.2.0
+
+# Until cronet_http ships CronetEngine.build(publicKeyPins:): the local
+# branch `public-key-pins` (overrides only apply in the root package).
+dependency_overrides:
+  # Until cronet_http ships publicKeyPins (upstream PR pending).
+  cronet_http:
+    git:
+      url: https://github.com/brahim-guaali/http.git
+      ref: public-key-pins
+      path: pkgs/cronet_http
 
 dev_dependencies:
   flutter_test:

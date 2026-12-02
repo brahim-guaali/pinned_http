@@ -1,0 +1,10 @@
+platform ios default stack URLSession
+OK   1a unpinned via mitm (reverse): expected PASS, got PASS 200
+OK   1b pinned via mitm (reverse): expected BLOCKED, got BLOCKED pin mismatch [sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=, sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+OK   2a pinned direct, current pin: expected PASS, got PASS 200
+OK   2b pinned direct, only backup slot matches: expected PASS, got PASS 200
+OK   2c pinned direct, no pin matches: expected BLOCKED, got BLOCKED pin mismatch [sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=, sha256/s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=, sha256/sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=, sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=]
+OK   2d intermediate pin only: expected PASS, got PASS 200
+3 checks: 1 for 3 Connection:close requests, 0 for 3 more keep-alive requests (URLSession)
+DONE
+iPad Pro 11-inch (M5)   iOS 26.0
