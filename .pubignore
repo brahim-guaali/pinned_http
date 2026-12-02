@@ -16,3 +16,5 @@ docs/
 packages/
 packages/
 .worktrees/
+example/lib/selftest.dart
+example/pubspec_overrides.yaml

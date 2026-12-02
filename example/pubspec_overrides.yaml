@@ -1,0 +1,11 @@
+# Local only (kept out of the published archive): the device self-test in
+# lib/selftest.dart also runs the unpublished Cronet add-on, which needs the
+# cronet_http branch with publicKeyPins until it is released.
+dependency_overrides:
+  pinned_http_cronet:
+    path: ../packages/pinned_http_cronet
+  cronet_http:
+    git:
+      url: https://github.com/brahim-guaali/http.git
+      ref: public-key-pins
+      path: pkgs/cronet_http

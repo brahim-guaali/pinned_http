@@ -1,3 +1,4 @@
+// ignore_for_file: depend_on_referenced_packages (cronet_http and the add-on come from pubspec_overrides.yaml)
 // Device self-test for the reading point. Not part of the demo UI.
 //
 // flutter run -t lib/selftest.dart --dart-define=... (see tool/selftest.sh)
