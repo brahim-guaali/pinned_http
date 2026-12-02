@@ -10,3 +10,10 @@ String pem(String name) => File('test/fixtures/$name.pem').readAsStringSync();
 
 /// A pin that matches nothing (valid format).
 const unknownPin = 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
+/// Why tests that need `*.localhost` names are skipped here, or `null`.
+/// macOS and systemd-resolved (Linux) resolve every `*.localhost` name to
+/// loopback; Windows does not.
+final String? noLocalhostSubdomains = Platform.isWindows
+    ? 'Windows does not resolve *.localhost names'
+    : null;
