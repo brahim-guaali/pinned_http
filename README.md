@@ -169,6 +169,16 @@ PinnedClient(pins: pins, onPinCheck: (check) => log('$check'));
 - On dart:io, only `GET` and `HEAD` follow redirects (as `dart:io` itself does). Other methods return the 3xx response.
 - No pin expiry dates and no report-only mode yet.
 
+## Contributing
+
+pinned_http is young, and help is welcome, from a typo fix to the Cronet path.
+
+- **Start here:** issues labelled [good first issue](https://github.com/brahim-guaali/pinned_http/labels/good%20first%20issue) are small and well described.
+- **Bigger pieces:** [help wanted](https://github.com/brahim-guaali/pinned_http/labels/help%20wanted), such as pinning over Cronet (HTTP/2 and HTTP/3 on Android) and a report-only mode.
+- **Using it in production?** Share how you rotate keys in [Discussions](https://github.com/brahim-guaali/pinned_http/discussions). Real setups decide what comes next.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Security issues go privately through [SECURITY.md](SECURITY.md).
+
 ## Words used here
 
 - **SPKI** (SubjectPublicKeyInfo): the public key inside a certificate, with its algorithm.
