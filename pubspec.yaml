@@ -1,8 +1,5 @@
 name: pinned_http
-description: >-
-  Certificate pinning by public key (SPKI) for package:http, checked on the
-  connection that carries the request: URLSession on iOS and macOS, dart:io
-  elsewhere. Includes a CLI that prints a host's pins.
+description: Certificate pinning by public key (SPKI) for package:http, checked on the connection that carries the request. URLSession on iOS, dart:io elsewhere.
 version: 0.1.0
 repository: https://github.com/brahim-guaali/pinned_http
 issue_tracker: https://github.com/brahim-guaali/pinned_http/issues

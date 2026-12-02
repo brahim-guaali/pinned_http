@@ -181,6 +181,11 @@ class PinCheck {
 
 /// Called after every pin check. Exceptions it throws are ignored, so a bug
 /// in logging code cannot break requests.
+///
+/// On the dart:io path with BoringSSL (Android, Linux, Windows) it can run
+/// more than once for one handshake, once per verification error (for
+/// example an unknown issuer and a name mismatch); every call checks the
+/// same certificate and reaches the same result.
 typedef PinCheckCallback = void Function(PinCheck check);
 
 /// Calls [callback] with [check], ignoring anything it throws.
