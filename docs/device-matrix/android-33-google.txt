@@ -1,0 +1,21 @@
+platform android default stack dart:io
+OK   1a unpinned via mitm (reverse): expected PASS, got PASS 200
+OK   1b pinned via mitm (reverse): expected BLOCKED, got BLOCKED pin mismatch [sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+OK   1c unpinned via mitm (proxy): expected PASS, got PASS 200
+OK   1d pinned via mitm (proxy): expected BLOCKED, got BLOCKED pin mismatch [sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+OK   2a pinned direct, current pin: expected PASS, got PASS 200
+OK   2b pinned direct, only backup slot matches: expected PASS, got PASS 200
+OK   2c pinned direct, no pin matches: expected BLOCKED, got BLOCKED pin mismatch [sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+OK   2d intermediate pin only: expected BLOCKED, got BLOCKED pin mismatch [sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+3 checks: 3 for 3 Connection:close requests, 1 for 3 more keep-alive requests (dart:io)
+C0 stack cronet
+FAIL C1a unpinned Cronet via mitm (reverse): expected PASS, got ERROR NetworkException NetworkClientException: Exception in CronetUrlRequest: net::ERR_CERT_AUTHORITY_INVALID, ErrorCode=11, InternalErrorCode=-202, Retryable=false, uri=https://localhost:8443/get, errorCode=11, cronetInternalErrorCode=-202, immediatelyRetryable=false
+FAIL C1b pinned Cronet via mitm (reverse): expected BLOCKED, got ERROR NetworkException NetworkClientException: Exception in CronetUrlRequest: net::ERR_CERT_AUTHORITY_INVALID, ErrorCode=11, InternalErrorCode=-202, Retryable=false, uri=https://localhost:8443/get, errorCode=11, cronetInternalErrorCode=-202, immediatelyRetryable=false
+OK   C2a Cronet direct, current pin: expected PASS, got PASS 200
+OK   C2b Cronet direct, only backup slot matches: expected PASS, got PASS 200
+OK   C2c Cronet direct, no pin matches: expected BLOCKED, got BLOCKED pin mismatch []
+OK   C2d Cronet intermediate pin only (whole chain checked): expected PASS, got PASS 200
+OK   C3 Cronet h3 pinned cloudflare-quic.com: protocols [h3, h3, h3]
+OK   C3b Cronet h3 host, no pin matches: expected BLOCKED, got BLOCKED pin mismatch []
+DONE
+sdk 33
