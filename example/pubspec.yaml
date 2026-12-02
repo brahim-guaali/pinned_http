@@ -45,8 +45,12 @@ dependencies:
 # Until cronet_http ships CronetEngine.build(publicKeyPins:): the local
 # branch `public-key-pins` (overrides only apply in the root package).
 dependency_overrides:
+  # Until cronet_http ships publicKeyPins (upstream PR pending).
   cronet_http:
-    path: ../../../../upstream-http/pkgs/cronet_http
+    git:
+      url: https://github.com/brahim-guaali/http.git
+      ref: public-key-pins
+      path: pkgs/cronet_http
 
 dev_dependencies:
   flutter_test:

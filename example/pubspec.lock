@@ -60,9 +60,11 @@ packages:
   cronet_http:
     dependency: "direct main"
     description:
-      path: "../../../../upstream-http/pkgs/cronet_http"
-      relative: true
-    source: path
+      path: "pkgs/cronet_http"
+      ref: public-key-pins
+      resolved-ref: e31a1d196a6c5720f5312338b66061fae17212c8
+      url: "https://github.com/brahim-guaali/http.git"
+    source: git
     version: "1.11.0-wip"
   crypto:
     dependency: transitive
