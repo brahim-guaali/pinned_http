@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Probe variant: httpbin.org pinned with Android's own config. -->
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="false">httpbin.org</domain>
+        <pin-set>
+            <pin digest="SHA-256">FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=</pin>
+            <pin digest="SHA-256">Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>

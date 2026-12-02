@@ -18,9 +18,10 @@ import 'platform_stub.dart' if (dart.library.io) 'platform_io.dart';
 /// * iOS and macOS: `URLSession` through `cupertino_http`. The system's normal
 ///   trust evaluation runs first, then one certificate in the chain (leaf,
 ///   intermediate or root) must match a pin.
-/// * Android, Linux, Windows: `dart:io`. The leaf certificate's key must match
-///   a pin and the leaf must be within its validity dates; certificate
-///   authorities are not consulted for pinned hosts.
+/// * Android, Linux, Windows: `dart:io`. Normal validation runs first (the
+///   system's trust store, the host name, the dates), then the leaf
+///   certificate's key must match a pin, checked on the same connection
+///   before the request is written. `pinOnly` drops the first step.
 ///
 /// Hosts that are not in `pins` are not pinned: they get normal certificate
 /// validation. Plain `http://` requests to a pinned host are refused, and
@@ -47,6 +48,15 @@ class PinnedClient extends http.BaseClient {
   ///   as `HttpClient.findProxy`). `URLSession` follows the system settings.
   /// * `forceDartIo`: use the dart:io path on iOS and macOS too, for tests or
   ///   to reproduce Android behavior on a Mac.
+  /// * `pinOnly` (dart:io path only, off by default): accept a pinned leaf key
+  ///   *instead of* normal validation, with no certificate authority, host
+  ///   name, Certificate Transparency or revocation check; only the key and
+  ///   the dates. For servers without a publicly trusted certificate
+  ///   (self-signed, a private CA). It makes your private keys, including the
+  ///   offline backup, as sensitive as a certificate authority's.
+  /// * `extraRootCertificates` (dart:io path only): PEM certificates trusted
+  ///   as roots in addition to the system's, for a private CA. Prefer it to
+  ///   `pinOnly`: the chain and host name are still checked.
   PinnedClient({
     required Map<String, List<String>> pins,
     PinCheckCallback? onPinCheck,
@@ -54,6 +64,8 @@ class PinnedClient extends http.BaseClient {
     bool preferHttp3 = true,
     String Function(Uri url)? findProxy,
     bool forceDartIo = false,
+    bool pinOnly = false,
+    List<String>? extraRootCertificates,
   }) : this._(
          PinSet(pins),
          onPinCheck,
@@ -61,6 +73,8 @@ class PinnedClient extends http.BaseClient {
          preferHttp3,
          findProxy,
          forceDartIo,
+         pinOnly,
+         extraRootCertificates,
        );
 
   PinnedClient._(
@@ -70,6 +84,8 @@ class PinnedClient extends http.BaseClient {
     bool preferHttp3,
     String Function(Uri url)? findProxy,
     bool forceDartIo,
+    bool pinOnly,
+    List<String>? extraRootCertificates,
   ) : stack = defaultStack(forceDartIo: forceDartIo),
       _inner = createPinnedClient(
         pins,
@@ -78,6 +94,8 @@ class PinnedClient extends http.BaseClient {
         findProxy: findProxy,
         forceDartIo: forceDartIo,
         preferHttp3: preferHttp3,
+        pinOnly: pinOnly,
+        extraRootCertificates: extraRootCertificates,
       );
 
   PinnedClient._fromStack(this.pins, this._inner, this.stack);

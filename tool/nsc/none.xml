@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Probe variant: Android default (system CAs, no pins). -->
+<network-security-config>
+</network-security-config>

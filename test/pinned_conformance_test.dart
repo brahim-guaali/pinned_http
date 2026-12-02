@@ -40,7 +40,7 @@ Future<int> _tlsPortFor(int plainPort) =>
 
 Future<int> _startFront(int plainPort) async {
   final ctx = SecurityContext()
-    ..useCertificateChain('test/fixtures/localhost-rsa.pem')
+    ..useCertificateChain('test/fixtures/ca-localhost.pem')
     ..usePrivateKey('test/fixtures/localhost-rsa.key');
   final server = await SecureServerSocket.bind(
     InternetAddress.loopbackIPv4,
@@ -140,6 +140,7 @@ class _ViaPinnedFront extends http.BaseClient {
           if (c.matched) pinChecks++;
         },
         forceDartIo: true,
+        extraRootCertificates: testRoots,
       );
 
   final PinnedClient _inner;

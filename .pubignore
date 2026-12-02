@@ -18,3 +18,4 @@ packages/
 .worktrees/
 example/lib/selftest.dart
 example/pubspec_overrides.yaml
+example/lib/native_config_probe.dart

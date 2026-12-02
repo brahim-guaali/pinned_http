@@ -2,3 +2,6 @@ localhost-rsa sha256/82vbylDvhsJzuPICfS6d+m8RJOu0MlF4b27TaWohZGc=
 other-ec sha256/2sll3srdWe6/7Mo1ajiPOdMI0il8x9twHpyP1x+fr7Y=
 backup-rsa sha256/Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=
 expired-localhost (same key as localhost-rsa)
+ca-localhost (leaf signed by test-ca, same key as localhost-rsa)
+ca-other (leaf signed by test-ca, same key as other-ec)
+ca-backup (leaf signed by test-ca, same key as backup-rsa)

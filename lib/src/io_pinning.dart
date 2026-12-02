@@ -1,19 +1,32 @@
 // The dart:io path: Android, Linux, Windows, and anywhere `forceDartIo` is set.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'io_connect.dart';
 import 'pins.dart';
 import 'redirects.dart';
 import 'spki.dart';
 
-/// Sends requests to pinned hosts through an [HttpClient] that trusts no
-/// certificate authority, so `badCertificateCallback` runs for every new TLS
-/// connection and accepts it only when the leaf's SPKI matches a pin and the
-/// leaf is within its validity dates. Requests to hosts that are not pinned
-/// go through a normal [HttpClient] with the system's trust store.
+/// Sends requests to pinned hosts through an [HttpClient] whose
+/// `connectionFactory` opens every connection itself:
+///
+/// * By default, the TLS handshake validates the chain against the system's
+///   trust store (plus [extraRootCertificates]) and checks the host name,
+///   exactly as a plain client does; then the leaf's SPKI must match a pin.
+///   The pin is checked on that socket before `HttpClient` writes a byte to
+///   it. A proxy from `findProxy` is reached with a `CONNECT` tunnel opened
+///   here, so a proxied connection gets the same two checks.
+/// * With `pinOnly`, the client trusts no certificate authority and accepts
+///   a connection when the leaf's SPKI matches a pin and the leaf is within
+///   its validity dates (`badCertificateCallback`). For servers without a
+///   publicly trusted certificate. The host name is not compared.
+///
+/// Requests to hosts that are not pinned go through a normal [HttpClient]
+/// with the system's trust store.
 ///
 /// Redirects are followed here, one hop at a time, so that every hop is
 /// routed again: a redirect from an unpinned host into a pinned one is
@@ -29,17 +42,86 @@ class IoPinnedClient extends http.BaseClient {
     PinCheckCallback? onPinCheck,
     ProtocolCallback? onProtocol,
     String Function(Uri url)? findProxy,
+    bool pinOnly = false,
+    List<String>? extraRootCertificates,
   }) : _onPinCheck = onPinCheck,
        _onProtocol = onProtocol {
-    final pinned = HttpClient(context: SecurityContext(withTrustedRoots: false))
-      ..badCertificateCallback = _check;
-    final plain = HttpClient();
-    if (findProxy != null) {
-      pinned.findProxy = findProxy;
-      plain.findProxy = findProxy;
+    final roots = extraRootCertificates ?? const [];
+    SecurityContext trust() {
+      if (roots.isEmpty) return SecurityContext.defaultContext;
+      final ctx = SecurityContext(withTrustedRoots: true);
+      for (final pem in roots) {
+        ctx.setTrustedCertificatesBytes(utf8.encode(pem));
+      }
+      return ctx;
     }
+
+    final HttpClient pinned;
+    if (pinOnly) {
+      pinned = HttpClient(context: SecurityContext(withTrustedRoots: false))
+        ..badCertificateCallback = _check;
+      if (findProxy != null) pinned.findProxy = findProxy;
+    } else {
+      final context = trust();
+      final choose = findProxy ?? HttpClient.findProxyFromEnvironment;
+      pinned = HttpClient()
+        // Proxies are handled in the factory (see io_connect.dart):
+        // HttpClient's own CONNECT tunnel would skip the pin check.
+        ..findProxy = ((_) => 'DIRECT')
+        ..connectionFactory = (uri, _, _) async {
+          void Function()? cancel;
+          var cancelled = false;
+          final socket = connectVerified(
+            uri.host,
+            uri.port,
+            context: context,
+            proxies: parseProxySpec(choose(uri)),
+            verify: (leaf) => _verifyTrusted(leaf, uri.host, uri.port),
+            onCancelable: (c) {
+              cancel = c;
+              if (cancelled) c();
+            },
+          );
+          return ConnectionTask.fromSocket(socket, () {
+            cancelled = true;
+            cancel?.call();
+          });
+        };
+    }
+    final plain = HttpClient(context: roots.isEmpty ? null : trust());
+    if (findProxy != null) plain.findProxy = findProxy;
     _pinned = IOClient(pinned);
     _plain = IOClient(plain);
+  }
+
+  /// The default mode's check, after normal validation passed: the leaf's
+  /// key must match a pin. Throws [PinMismatchException] otherwise.
+  void _verifyTrusted(X509Certificate leaf, String host, int port) {
+    final presented = <String>[];
+    var matched = false;
+    try {
+      presented.add(spkiPinOfCertificate(leaf.der));
+      matched = _pins.forHost(host)?.contains(presented.first) ?? false;
+    } on FormatException {
+      matched = false;
+    }
+    reportPinCheck(
+      _onPinCheck,
+      PinCheck(
+        host: host,
+        port: port,
+        matched: matched,
+        presentedPins: List.unmodifiable(presented),
+        stack: PinStack.dartIo,
+      ),
+    );
+    if (!matched) {
+      throw PinMismatchException(
+        host: host,
+        presentedPins: List.unmodifiable(presented),
+        uri: Uri(scheme: 'https', host: host, port: port),
+      );
+    }
   }
 
   final PinSet _pins;

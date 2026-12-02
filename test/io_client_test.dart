@@ -1,4 +1,5 @@
 // Real TLS servers on localhost, real dart:io clients.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -7,7 +8,8 @@ import 'package:pinned_http/pinned_http.dart';
 
 import 'fixtures.dart';
 
-Future<HttpServer> serve(String cert, String key) async {
+Future<HttpServer> serve(String cert, [String? key]) async {
+  key ??= keyOf(cert);
   final ctx = SecurityContext()
     ..useCertificateChain('test/fixtures/$cert.pem')
     ..usePrivateKey('test/fixtures/$key.key');
@@ -21,6 +23,15 @@ Future<HttpServer> serve(String cert, String key) async {
 }
 
 void main() {
+  group('default: normal validation, then the pin', () => suite(false));
+  group('pinOnly: the pin replaces normal validation', () => suite(true));
+}
+
+void suite(bool pinOnly) {
+  // The default path needs a chain it trusts: the ca-* fixtures, with the
+  // test CA as an extra root. pinOnly gets the self-signed certificates.
+  final cert = pinOnly ? 'localhost-rsa' : 'ca-localhost';
+  final roots = pinOnly ? null : testRoots;
   final leaf = expectedPins['localhost-rsa']!;
   final backup = expectedPins['backup-rsa']!;
   late HttpServer server;
@@ -29,7 +40,7 @@ void main() {
 
   setUp(() async {
     checks.clear();
-    server = await serve('localhost-rsa', 'localhost-rsa');
+    server = await serve(cert);
     url = Uri.parse('https://localhost:${server.port}/');
   });
   tearDown(() => server.close(force: true));
@@ -39,9 +50,11 @@ void main() {
         pins: {host: pins},
         onPinCheck: checks.add,
         forceDartIo: true,
+        pinOnly: pinOnly,
+        extraRootCertificates: roots,
       );
 
-  test('a plain client rejects the self-signed server', () async {
+  test('a plain client rejects the test server', () async {
     await expectLater(http.get(url), throwsA(isA<HandshakeException>()));
   });
 
@@ -104,53 +117,156 @@ void main() {
     expect(checks, hasLength(3));
   });
 
-  test(
-    'pins are looked up by the URL host, not the certificate name',
-    () async {
-      // Serves a certificate for other.example on localhost. dart:io gives the
-      // callback the host from the URL; the name in the certificate is not
-      // compared. The key match is what proves the server's identity.
+  if (pinOnly) {
+    test(
+      'pins are looked up by the URL host, not the certificate name',
+      () async {
+        // Serves a certificate for other.example on localhost. dart:io gives
+        // the callback the host from the URL; the name in the certificate is
+        // not compared. The key match is what proves the server's identity.
+        await server.close(force: true);
+        server = await serve('other-ec');
+        url = Uri.parse('https://localhost:${server.port}/');
+        final c = client([expectedPins['other-ec']!, backup]);
+        expect((await c.get(url)).body, 'ok');
+        // BoringSSL (Linux, Windows, Android) calls the callback once per
+        // verification error, so the name mismatch adds a call; each sees
+        // the same leaf and the same URL host.
+        expect(checks, isNotEmpty);
+        expect(checks.map((c) => c.host), everyElement('localhost'));
+        expect(checks.map((c) => c.matched), everyElement(isTrue));
+        c.close();
+      },
+    );
+  } else {
+    test('a pinned key does not stand in for normal validation', () async {
+      // The right key in a self-signed certificate: the chain is not
+      // trusted, so the handshake fails before the pin is looked at.
       await server.close(force: true);
-      server = await serve('other-ec', 'other-ec');
+      server = await serve('localhost-rsa');
       url = Uri.parse('https://localhost:${server.port}/');
-      final c = client([expectedPins['other-ec']!, backup]);
-      expect((await c.get(url)).body, 'ok');
-      // BoringSSL (Linux, Windows, Android) calls the callback once per
-      // verification error, so the name mismatch adds a call; each sees the
-      // same leaf and the same URL host.
-      expect(checks, isNotEmpty);
-      expect(checks.map((c) => c.host), everyElement('localhost'));
-      expect(checks.map((c) => c.matched), everyElement(isTrue));
+      final c = client([leaf, backup]);
+      await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
+      expect(checks, isEmpty);
       c.close();
-    },
-  );
+    });
+
+    test('a pinned key does not stand in for the host name', () async {
+      // A trusted chain with the pinned key, asked for by a name it does not
+      // cover: *.localhost matches one label, not a.b.localhost.
+      final c = client([leaf, backup], host: 'a.b.localhost');
+      await expectLater(
+        c.get(Uri.parse('https://a.b.localhost:${server.port}/')),
+        throwsA(isA<HandshakeException>()),
+      );
+      expect(checks, isEmpty);
+      c.close();
+    }, skip: noLocalhostSubdomains);
+
+    test(
+      'a trusted chain with another key is a PinMismatchException',
+      () async {
+        await server.close(force: true);
+        server = await serve('ca-other');
+        url = Uri.parse('https://localhost:${server.port}/');
+        final c = client([leaf, backup]);
+        await expectLater(
+          c.get(url),
+          throwsA(
+            isA<PinMismatchException>().having(
+              (e) => e.presentedPins,
+              'presented',
+              [expectedPins['other-ec']],
+            ),
+          ),
+        );
+        expect(checks.single.matched, isFalse);
+        c.close();
+      },
+    );
+
+    test('pinned through a CONNECT proxy: checked, and blocked on a '
+        'mismatch', () async {
+      final proxy = await connectProxy();
+      final tunnelled = <String>[];
+      proxy.listen((r) => tunnelled.add(r));
+      PinnedClient via(List<String> pins) => PinnedClient(
+        pins: {'localhost': pins},
+        forceDartIo: true,
+        extraRootCertificates: roots,
+        onPinCheck: checks.add,
+        findProxy: (_) => 'PROXY localhost:${proxy.port}',
+      );
+      final ok = via([leaf, backup]);
+      expect((await ok.get(url)).body, 'ok');
+      expect(checks.single.matched, isTrue);
+      expect(tunnelled, ['localhost:${server.port}']);
+      final bad = via([unknownPin, backup]);
+      await expectLater(bad.get(url), throwsA(isA<PinMismatchException>()));
+      ok.close();
+      bad.close();
+      await proxy.close();
+    });
+
+    test('a proxy that refuses CONNECT fails the request', () async {
+      final refusing = await ServerSocket.bind('127.0.0.1', 0);
+      refusing.listen((s) {
+        s.listen((_) {
+          s.write('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
+          s.close();
+        });
+      });
+      final c = PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        forceDartIo: true,
+        extraRootCertificates: roots,
+        findProxy: (_) => 'PROXY 127.0.0.1:${refusing.port}',
+      );
+      await expectLater(c.get(url), throwsA(isA<http.ClientException>()));
+      c.close();
+      await refusing.close();
+    });
+  }
 
   test('rejects an expired certificate even when its key is pinned', () async {
     await server.close(force: true);
-    server = await serve('expired-localhost', 'localhost-rsa');
+    server = await serve('expired-localhost');
     url = Uri.parse('https://localhost:${server.port}/');
     final c = client([leaf, backup]);
     // Not a pin mismatch: the key is pinned, the dates are wrong. A plain
     // client reports an expired certificate as a HandshakeException too.
-    await expectLater(
-      c.get(url),
-      throwsA(
-        isA<HandshakeException>().having(
-          (e) => e.message,
-          'message',
-          contains('expired'),
+    if (pinOnly) {
+      await expectLater(
+        c.get(url),
+        throwsA(
+          isA<HandshakeException>().having(
+            (e) => e.message,
+            'message',
+            contains('expired'),
+          ),
         ),
-      ),
-    );
-    expect(checks.single.matched, isFalse);
+      );
+      expect(checks.single.matched, isFalse);
+    } else {
+      // Normal validation refuses it before the pin is looked at.
+      await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
+      expect(checks, isEmpty);
+    }
     c.close();
   });
 
   test('hosts that are not pinned use normal validation', () async {
-    // localhost is not pinned here, so the self-signed cert is rejected by
-    // the system trust store, not by a pin.
+    // localhost is not pinned here, so its certificate goes through normal
+    // validation only: rejected when self-signed (pinOnly's fixture),
+    // accepted when it chains to the trusted test CA.
     final c = client([leaf, backup], host: 'api.example.com');
-    await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
+    if (pinOnly) {
+      await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
+    } else {
+      expect((await c.get(url)).body, 'ok');
+    }
     expect(checks, isEmpty);
     c.close();
   });
@@ -196,6 +312,8 @@ void main() {
       },
       onPinCheck: (_) => throw StateError('logging bug'),
       forceDartIo: true,
+      pinOnly: pinOnly,
+      extraRootCertificates: roots,
     );
     expect((await c.get(url)).body, 'ok');
     c.close();
@@ -208,6 +326,8 @@ void main() {
       },
       onProtocol: into.add,
       forceDartIo: true,
+      pinOnly: pinOnly,
+      extraRootCertificates: roots,
     );
 
     test('reports http/1.1 once per completed request', () async {
@@ -257,6 +377,8 @@ void main() {
         },
         onProtocol: reports.add,
         forceDartIo: true,
+        pinOnly: pinOnly,
+        extraRootCertificates: roots,
       );
       await expectLater(c.get(url), throwsA(isA<PinMismatchException>()));
       expect(reports, isEmpty);
@@ -270,6 +392,8 @@ void main() {
         },
         onProtocol: (_) => throw StateError('logging bug'),
         forceDartIo: true,
+        pinOnly: pinOnly,
+        extraRootCertificates: roots,
       );
       expect((await c.get(url)).body, 'ok');
       expect((await c.get(url)).body, 'ok');
@@ -286,4 +410,50 @@ void main() {
     expect(results, everyElement(isA<PinMismatchException>()));
     c.close();
   });
+}
+
+/// A minimal HTTP CONNECT proxy on localhost. Each tunnel's target is added
+/// to the stream.
+Future<ConnectProxy> connectProxy() async {
+  final server = await ServerSocket.bind('localhost', 0);
+  final targets = StreamController<String>();
+  server.listen((client) {
+    final buffered = <int>[];
+    late StreamSubscription<List<int>> sub;
+    sub = client.listen((data) async {
+      buffered.addAll(data);
+      final text = String.fromCharCodes(buffered);
+      final end = text.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      sub.pause();
+      final target = text.split(' ')[1];
+      targets.add(target);
+      final i = target.lastIndexOf(':');
+      final upstream = await Socket.connect(
+        target.substring(0, i),
+        int.parse(target.substring(i + 1)),
+      );
+      client.write('HTTP/1.1 200 Connection established\r\n\r\n');
+      final rest = buffered.sublist(end + 4);
+      if (rest.isNotEmpty) upstream.add(rest);
+      sub.onData(upstream.add);
+      sub.onDone(upstream.destroy);
+      sub.resume();
+      upstream.listen(client.add, onDone: client.destroy, onError: (_) {});
+    }, onError: (_) {});
+  });
+  return ConnectProxy(server, targets);
+}
+
+class ConnectProxy {
+  ConnectProxy(this._server, this._targets);
+  final ServerSocket _server;
+  final StreamController<String> _targets;
+  int get port => _server.port;
+  void listen(void Function(String) onTarget) =>
+      _targets.stream.listen(onTarget);
+  Future<void> close() async {
+    await _server.close();
+    await _targets.close();
+  }
 }

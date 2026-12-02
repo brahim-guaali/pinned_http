@@ -6,6 +6,13 @@
 # and C1b fail on normal validation instead of reaching the pins.
 set -e
 cd "$(dirname "$0")/../example"
+# The Cronet add-on and cronet_http are local overrides only (kept out of the
+# published example). Overrides don't add dependencies, so add them for this
+# run, or Flutter never registers the Cronet plugin; restored on exit.
+cp pubspec.yaml /tmp/example-pubspec.yaml
+cleanup() { cp /tmp/example-pubspec.yaml pubspec.yaml; }
+trap cleanup EXIT
+flutter pub add --dev pinned_http_cronet cronet_http >/dev/null
 PLATFORM=$1
 pins=$(dart run pinned_http:pins httpbin.org)
 LEAF=$(echo "$pins" | awk '/^leaf/{print $2}')

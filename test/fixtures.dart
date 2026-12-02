@@ -18,3 +18,17 @@ const otherUnknownPin = 'sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=';
 final String? noLocalhostSubdomains = Platform.isWindows
     ? 'Windows does not resolve *.localhost names'
     : null;
+
+/// The test CA, passed as `extraRootCertificates` so the default path
+/// (normal validation, then the pin) accepts the `ca-*` fixtures.
+final testRoots = [pem('test-ca')];
+
+/// The private key file of a fixture certificate.
+String keyOf(String cert) =>
+    const {
+      'ca-localhost': 'localhost-rsa',
+      'ca-other': 'other-ec',
+      'ca-backup': 'backup-rsa',
+      'expired-localhost': 'localhost-rsa',
+    }[cert] ??
+    cert;

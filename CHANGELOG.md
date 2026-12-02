@@ -1,3 +1,18 @@
+## Unreleased
+
+* dart:io path: normal certificate validation (the system's trust store, the
+  host name, the dates) runs first, then the leaf key must match a pin,
+  checked on the same socket before the request is written. Proxies from
+  `findProxy` are reached through a `CONNECT` tunnel opened by the package,
+  so proxied connections get both checks.
+* `pinOnly`: accept a pinned leaf key instead of normal validation (key and
+  dates only), for servers without a publicly trusted certificate.
+* `extraRootCertificates`: PEM roots trusted on the dart:io path in addition
+  to the system's, for a private CA.
+* README: when not to pin, and when Android's Network Security Config or
+  iOS `NSPinnedDomains` is enough, with the Android emulator test
+  (`tool/native_config.sh`).
+
 ## 0.2.0
 
 The Cronet add-on (`pinned_http_cronet`, HTTP/2 and HTTP/3 on Android) is in

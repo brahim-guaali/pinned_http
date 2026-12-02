@@ -14,6 +14,8 @@ http.Client createPinnedClient(
   String Function(Uri url)? findProxy,
   required bool forceDartIo,
   bool preferHttp3 = true,
+  bool pinOnly = false,
+  List<String>? extraRootCertificates,
 }) => throw UnsupportedError(
   'pinned_http does not support the web: browsers do not let pages pin '
   'certificates.',

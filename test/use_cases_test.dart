@@ -29,7 +29,7 @@ Future<HttpServer> tls(
 }) async {
   final ctx = SecurityContext()
     ..useCertificateChain('test/fixtures/$cert.pem')
-    ..usePrivateKey('test/fixtures/${key ?? cert}.key');
+    ..usePrivateKey('test/fixtures/${key ?? keyOf(cert)}.key');
   final server = await HttpServer.bindSecure('localhost', 0, ctx);
   server.listen(handler);
   return server;
@@ -45,6 +45,7 @@ PinnedClient pinned([Map<String, List<String>>? pins]) => PinnedClient(
         'localhost': [leaf, backup],
       },
   forceDartIo: true,
+  extraRootCertificates: testRoots,
 );
 
 /// The bytes of [n] MiB, streamed in 64 KiB chunks without holding them.
@@ -79,7 +80,11 @@ void echo(HttpRequest r) async {
 /// GETs [url] from a PinnedClient made inside a new isolate.
 Future<int> statusInIsolate(Uri url, List<String> pins) =>
     Isolate.run(() async {
-      final c = PinnedClient(pins: {'localhost': pins}, forceDartIo: true);
+      final c = PinnedClient(
+        pins: {'localhost': pins},
+        forceDartIo: true,
+        extraRootCertificates: testRoots,
+      );
       try {
         return (await c.get(url)).statusCode;
       } finally {
@@ -94,7 +99,7 @@ void main() {
       // the server never saw the first chunk and this hung.
       final firstChunk = Completer<void>();
       var received = 0;
-      final server = await tls('localhost-rsa', (r) async {
+      final server = await tls('ca-localhost', (r) async {
         await for (final c in r) {
           received += c.length;
           if (!firstChunk.isCompleted) firstChunk.complete();
@@ -116,7 +121,7 @@ void main() {
     });
 
     test('a 50 MB upload streams without holding the body', () async {
-      final server = await tls('localhost-rsa', echo);
+      final server = await tls('ca-localhost', echo);
       final c = pinned();
       final rssBefore = ProcessInfo.currentRss;
       var peak = rssBefore;
@@ -140,7 +145,7 @@ void main() {
     });
 
     test('multipart upload', () async {
-      final server = await tls('localhost-rsa', (r) async {
+      final server = await tls('ca-localhost', (r) async {
         r.response
           ..headers.set('x-type', r.headers.contentType.toString())
           ..add(await r.expand((c) => c).toList());
@@ -163,7 +168,7 @@ void main() {
 
   group('responses', () {
     test('a 50 MB download streams chunk by chunk', () async {
-      final server = await tls('localhost-rsa', (r) async {
+      final server = await tls('ca-localhost', (r) async {
         await r.response.addStream(mebibytes(50));
         await r.response.close();
       });
@@ -182,7 +187,7 @@ void main() {
     });
 
     test('headers with several values, both ways', () async {
-      final server = await tls('localhost-rsa', (r) {
+      final server = await tls('ca-localhost', (r) {
         r.response.headers
           ..add('x-many', 'a')
           ..add('x-many', 'b')
@@ -199,7 +204,7 @@ void main() {
     });
 
     test('the response keeps url, request and detachSocket', () async {
-      final server = await tls('localhost-rsa', echo);
+      final server = await tls('ca-localhost', echo);
       for (final reporting in [false, true]) {
         final c = PinnedClient(
           pins: {
@@ -207,6 +212,7 @@ void main() {
           },
           onProtocol: reporting ? (_) {} : null,
           forceDartIo: true,
+          extraRootCertificates: testRoots,
         );
         final request = http.Request('GET', at(server, '/x'));
         final response = await c.send(request);
@@ -239,11 +245,11 @@ void main() {
         });
       }
 
-      b = await tls('other-ec', (r) async {
+      b = await tls('ca-other', (r) async {
         record(r, 'b');
         await r.response.close();
       });
-      a = await tls('localhost-rsa', (r) async {
+      a = await tls('ca-localhost', (r) async {
         record(r, 'a');
         final p = r.uri.path;
         if (p == '/') return r.response.close();
@@ -354,7 +360,7 @@ void main() {
 
   group('abort and timeouts', () {
     test('abort while the response streams', () async {
-      final server = await tls('localhost-rsa', (r) async {
+      final server = await tls('ca-localhost', (r) async {
         r.response.bufferOutput = false;
         r.response.add(List.filled(1024, 1));
         await r.response.flush();
@@ -377,7 +383,7 @@ void main() {
     });
 
     test('abort before the response stops a slow server', () async {
-      final server = await tls('localhost-rsa', (r) async {
+      final server = await tls('ca-localhost', (r) async {
         await Future<void>.delayed(const Duration(seconds: 30));
         await r.response.close();
       });
@@ -397,7 +403,7 @@ void main() {
 
     test('a timeout leaves the client usable', () async {
       var first = true;
-      final server = await tls('localhost-rsa', (r) async {
+      final server = await tls('ca-localhost', (r) async {
         if (first) {
           first = false;
           await Future<void>.delayed(const Duration(seconds: 2));
@@ -490,7 +496,7 @@ void main() {
     });
 
     test('a real key mismatch is a PinMismatchException', () async {
-      final server = await tls('localhost-rsa', (r) => r.response.close());
+      final server = await tls('ca-localhost', (r) => r.response.close());
       final c = pinned({
         'localhost': [unknownPin, backup],
       });
@@ -509,8 +515,8 @@ void main() {
 
   group('several hosts, wildcards, unpinned hosts', () {
     test('two exact hosts and a wildcard in one client', () async {
-      final rsa = await tls('localhost-rsa', (r) => r.response.close());
-      final ec = await tls('other-ec', (r) => r.response.close());
+      final rsa = await tls('ca-localhost', (r) => r.response.close());
+      final ec = await tls('ca-other', (r) => r.response.close());
       final c = pinned({
         'localhost': [leaf, backup],
         'pinned.localhost': [otherEc, backup],
@@ -580,8 +586,8 @@ void main() {
   });
 
   test('key rotation: the backup passes, the removed old pin fails', () async {
-    final oldKey = await tls('localhost-rsa', (r) => r.response.close());
-    final newKey = await tls('backup-rsa', (r) => r.response.close());
+    final oldKey = await tls('ca-localhost', (r) => r.response.close());
+    final newKey = await tls('ca-backup', (r) => r.response.close());
     // App version 1 ships [old, backup]: both servers pass.
     final v1 = pinned({
       'localhost': [leaf, backup],
@@ -603,8 +609,7 @@ void main() {
   group('lifecycle and load', () {
     late HttpServer server;
     setUp(
-      () async =>
-          server = await tls('localhost-rsa', (r) => r.response.close()),
+      () async => server = await tls('ca-localhost', (r) => r.response.close()),
     );
     tearDown(() => server.close(force: true));
 
@@ -632,7 +637,7 @@ void main() {
       final servers = [
         server,
         for (var i = 0; i < 3; i++)
-          await tls('localhost-rsa', (r) => r.response.close()),
+          await tls('ca-localhost', (r) => r.response.close()),
       ];
       final checks = <PinCheck>[];
       final c = PinnedClient(
@@ -641,6 +646,7 @@ void main() {
         },
         onPinCheck: checks.add,
         forceDartIo: true,
+        extraRootCertificates: testRoots,
       );
       final responses = await Future.wait([
         for (var i = 0; i < 200; i++) c.get(at(servers[i % 4], '/$i')),
