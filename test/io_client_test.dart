@@ -1,0 +1,155 @@
+// Real TLS servers on localhost, real dart:io clients.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:pinned_http/pinned_http.dart';
+
+import 'fixtures.dart';
+
+Future<HttpServer> serve(String cert, String key) async {
+  final ctx = SecurityContext()
+    ..useCertificateChain('test/fixtures/$cert.pem')
+    ..usePrivateKey('test/fixtures/$key.key');
+  final server = await HttpServer.bindSecure('localhost', 0, ctx);
+  server.listen((req) {
+    req.response
+      ..write('ok')
+      ..close();
+  });
+  return server;
+}
+
+void main() {
+  final leaf = expectedPins['localhost-rsa']!;
+  final backup = expectedPins['backup-rsa']!;
+  late HttpServer server;
+  late Uri url;
+  final checks = <PinCheck>[];
+
+  setUp(() async {
+    checks.clear();
+    server = await serve('localhost-rsa', 'localhost-rsa');
+    url = Uri.parse('https://localhost:${server.port}/');
+  });
+  tearDown(() => server.close(force: true));
+
+  PinnedClient client(List<String> pins, {String host = 'localhost'}) =>
+      PinnedClient(pins: {host: pins}, onPinCheck: checks.add, useDartIo: true);
+
+  test('a plain client rejects the self-signed server', () async {
+    await expectLater(http.get(url), throwsA(isA<HandshakeException>()));
+  });
+
+  test('passes when the current pin matches', () async {
+    final c = client([leaf, backup]);
+    expect((await c.get(url)).body, 'ok');
+    expect(checks.single.matched, isTrue);
+    expect(checks.single.presentedPins, [leaf]);
+    c.close();
+  });
+
+  test(
+    'passes when only the backup pin matches (order does not matter)',
+    () async {
+      final c = client([unknownPin, leaf]);
+      expect((await c.get(url)).body, 'ok');
+      c.close();
+    },
+  );
+
+  test('throws PinMismatchException when nothing matches', () async {
+    final c = client([unknownPin, backup]);
+    await expectLater(
+      c.get(url),
+      throwsA(
+        isA<PinMismatchException>()
+            .having((e) => e.host, 'host', 'localhost')
+            .having((e) => e.presentedPins, 'presented', [leaf]),
+      ),
+    );
+    expect(checks.single.matched, isFalse);
+    c.close();
+  });
+
+  test('the check runs on every new connection, once per reused one', () async {
+    final c = client([leaf, backup]);
+    for (var i = 0; i < 5; i++) {
+      final r = http.Request('GET', url)..persistentConnection = false;
+      await (await c.send(r)).stream.drain<void>();
+    }
+    expect(
+      checks,
+      hasLength(5),
+      reason: 'Connection: close forces 5 handshakes',
+    );
+    checks.clear();
+    for (var i = 0; i < 5; i++) {
+      await c.get(url);
+    }
+    expect(checks, hasLength(1), reason: 'keep-alive reuses one connection');
+    c.close();
+  });
+
+  test('a fresh client checks again (no session resumption skip)', () async {
+    for (var i = 0; i < 3; i++) {
+      final c = client([leaf, backup]);
+      await c.get(url);
+      c.close();
+    }
+    expect(checks, hasLength(3));
+  });
+
+  test(
+    'pins are looked up by the URL host, not the certificate name',
+    () async {
+      // Serves a certificate for other.example on localhost. dart:io gives the
+      // callback the host from the URL; the name in the certificate is not
+      // compared. The key match is what proves the server's identity.
+      await server.close(force: true);
+      server = await serve('other-ec', 'other-ec');
+      url = Uri.parse('https://localhost:${server.port}/');
+      final c = client([expectedPins['other-ec']!, backup]);
+      expect((await c.get(url)).body, 'ok');
+      expect(checks.single.host, 'localhost');
+      c.close();
+    },
+  );
+
+  test('rejects an expired certificate even when its key is pinned', () async {
+    await server.close(force: true);
+    server = await serve('expired-localhost', 'localhost-rsa');
+    url = Uri.parse('https://localhost:${server.port}/');
+    final c = client([leaf, backup]);
+    await expectLater(c.get(url), throwsA(isA<PinMismatchException>()));
+    expect(checks.single.matched, isFalse);
+    c.close();
+  });
+
+  test('hosts that are not pinned use normal validation', () async {
+    // localhost is not pinned here, so the self-signed cert is rejected by
+    // the system trust store, not by a pin.
+    final c = client([leaf, backup], host: 'api.example.com');
+    await expectLater(
+      c.get(url),
+      throwsA(isA<HandshakeException>()),
+    );
+    expect(checks, isEmpty);
+    c.close();
+  });
+
+  test('http:// URLs are never sent through the pinned stack', () async {
+    final plain = await HttpServer.bind('localhost', 0);
+    plain.listen(
+      (r) => r.response
+        ..write('plain')
+        ..close(),
+    );
+    final c = client([leaf, backup]);
+    final r = await c.get(Uri.parse('http://localhost:${plain.port}/'));
+    expect(r.body, 'plain');
+    expect(checks, isEmpty);
+    c.close();
+    await plain.close(force: true);
+  });
+}

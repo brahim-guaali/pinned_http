@@ -1,0 +1,67 @@
+// The URLSession path: iOS and macOS.
+import 'package:cupertino_http/cupertino_http.dart';
+import 'package:http/http.dart' as http;
+
+import 'pins.dart';
+import 'spki.dart';
+
+/// A [CupertinoClient] whose server trust challenges first run the system's
+/// normal evaluation (trust store, hostname, expiry, revocation policy) and
+/// then, for pinned hosts, require one certificate in the evaluated chain to
+/// have a pinned SPKI.
+http.Client cupertinoPinnedClient(PinSet pins, {PinCheckCallback? onPinCheck}) {
+  const performDefault = NSURLSessionAuthChallengeDisposition
+      .NSURLSessionAuthChallengePerformDefaultHandling;
+  return CupertinoClient.fromSessionConfiguration(
+    URLSessionConfiguration.defaultSessionConfiguration(),
+    onChallenge: (session, task, challenge) {
+      final space = challenge.protectionSpace;
+      if (space.authenticationMethod != NSURLAuthenticationMethodServerTrust ||
+          space.isProxy) {
+        return (performDefault, null);
+      }
+      final hostPins = pins.forHost(space.host);
+      final trust = space.serverTrust;
+      if (hostPins == null || trust == null) {
+        // Not pinned: the system decides, exactly as without this package.
+        return (performDefault, null);
+      }
+      if (!trust.evaluate().trusted) {
+        // Let the system reject it with its usual error.
+        return (performDefault, null);
+      }
+      final presented = <String>[];
+      for (final cert in trust.certificateChain) {
+        try {
+          presented.add(spkiPinOfCertificate(cert.der));
+        } on FormatException {
+          // Skip a certificate we cannot parse; it cannot match.
+        }
+      }
+      final matched = presented.any(hostPins.contains);
+      onPinCheck?.call(
+        PinCheck(
+          host: space.host,
+          port: space.port,
+          matched: matched,
+          presentedPins: List.unmodifiable(presented),
+          stack: 'URLSession',
+        ),
+      );
+      if (!matched) {
+        // Throwing cancels the challenge and fails the request with this
+        // error (cupertino_http >= 3.2.0).
+        throw PinMismatchException(
+          host: space.host,
+          presentedPins: presented,
+          uri: task.currentRequest?.url,
+        );
+      }
+      return (
+        NSURLSessionAuthChallengeDisposition
+            .NSURLSessionAuthChallengeUseCredential,
+        URLCredential.forTrust(trust),
+      );
+    },
+  );
+}
