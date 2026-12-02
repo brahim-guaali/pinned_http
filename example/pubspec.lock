@@ -58,7 +58,7 @@ packages:
     source: hosted
     version: "1.19.1"
   cronet_http:
-    dependency: "direct main"
+    dependency: "direct overridden"
     description:
       path: "pkgs/cronet_http"
       ref: public-key-pins
@@ -298,9 +298,9 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.2.0"
   pinned_http_cronet:
-    dependency: "direct main"
+    dependency: "direct overridden"
     description:
       path: "../packages/pinned_http_cronet"
       relative: true
@@ -449,4 +449,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.44.0"
+  flutter: ">=3.35.6"
