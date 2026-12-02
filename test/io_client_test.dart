@@ -1,7 +1,7 @@
 // Real TLS servers on localhost, real dart:io clients.
 import 'dart:io';
 
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 import 'package:http/http.dart' as http;
 import 'package:pinned_http/pinned_http.dart';
 
@@ -35,7 +35,11 @@ void main() {
   tearDown(() => server.close(force: true));
 
   PinnedClient client(List<String> pins, {String host = 'localhost'}) =>
-      PinnedClient(pins: {host: pins}, onPinCheck: checks.add, useDartIo: true);
+      PinnedClient(
+        pins: {host: pins},
+        onPinCheck: checks.add,
+        forceDartIo: true,
+      );
 
   test('a plain client rejects the self-signed server', () async {
     await expectLater(http.get(url), throwsA(isA<HandshakeException>()));
@@ -175,7 +179,7 @@ void main() {
         'localhost': [leaf, backup],
       },
       onPinCheck: (_) => throw StateError('logging bug'),
-      useDartIo: true,
+      forceDartIo: true,
     );
     expect((await c.get(url)).body, 'ok');
     c.close();

@@ -81,7 +81,7 @@ Future<void> _run() async {
     pins: {host: pins},
     onPinCheck: checks.add,
     findProxy: proxy == null ? null : (_) => 'PROXY $proxy',
-    useDartIo: io,
+    forceDartIo: io,
   );
 
   if (_reverseUrl.isNotEmpty) {

@@ -14,6 +14,8 @@ import 'spki.dart';
 /// key kept offline. With a single pin, losing or rotating that key locks
 /// every installed copy of the app out of the server until users update.
 class PinSet {
+  /// Validates [pins] and throws [ArgumentError] when a host or pin is
+  /// malformed, or a host has fewer than two different pins.
   PinSet(Map<String, List<String>> pins) : _pins = _validate(pins);
 
   final Map<String, Set<String>> _pins;
@@ -115,6 +117,7 @@ String _normalizeHost(String host) {
 /// It is a [http.ClientException], so code that already catches
 /// `ClientException` keeps working.
 class PinMismatchException extends http.ClientException {
+  /// Creates the exception for [host], listing the pins that were checked.
   PinMismatchException({
     required this.host,
     required this.presentedPins,
@@ -134,8 +137,18 @@ class PinMismatchException extends http.ClientException {
   final List<String> presentedPins;
 }
 
-/// One pin check, reported to `PinnedClient.onPinCheck`.
+/// The HTTP stack that ran a pin check.
+enum PinStack {
+  /// `dart:io` `HttpClient`: Android, Linux, Windows, or `forceDartIo`.
+  dartIo,
+
+  /// `URLSession`, through `cupertino_http`: iOS and macOS.
+  urlSession,
+}
+
+/// One pin check, reported to `PinnedClient`'s `onPinCheck`.
 class PinCheck {
+  /// Creates a report of one check.
   const PinCheck({
     required this.host,
     required this.port,
@@ -144,22 +157,26 @@ class PinCheck {
     required this.stack,
   });
 
+  /// The host that was checked, as the request URL names it.
   final String host;
+
+  /// The port of the connection.
   final int port;
 
   /// Whether a presented certificate matched a pin.
   final bool matched;
 
-  /// The SPKI pins of the certificates the server presented.
+  /// The SPKI pins of the certificates that were checked (see
+  /// [PinMismatchException.presentedPins]).
   final List<String> presentedPins;
 
-  /// `'dart:io'` or `'URLSession'`.
-  final String stack;
+  /// The stack that ran the check.
+  final PinStack stack;
 
   @override
   String toString() =>
-      'PinCheck($stack $host:$port ${matched ? 'matched' : 'MISMATCH'} '
-      '$presentedPins)';
+      'PinCheck(${stack.name} $host:$port '
+      '${matched ? 'matched' : 'MISMATCH'} $presentedPins)';
 }
 
 /// Called after every pin check. Exceptions it throws are ignored, so a bug

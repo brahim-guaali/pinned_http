@@ -1,4 +1,4 @@
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 import 'package:pinned_http/pinned_http.dart';
 
 import 'fixtures.dart';

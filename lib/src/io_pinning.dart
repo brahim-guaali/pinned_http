@@ -1,4 +1,4 @@
-// The dart:io path: Android, Linux, Windows, and anywhere `useDartIo` is set.
+// The dart:io path: Android, Linux, Windows, and anywhere `forceDartIo` is set.
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -18,6 +18,7 @@ import 'spki.dart';
 /// pin-checked, and one from a pinned host to an unpinned one gets normal
 /// validation.
 class IoPinnedClient extends http.BaseClient {
+  /// Creates the dart:io client for [_pins].
   IoPinnedClient(
     this._pins, {
     PinCheckCallback? onPinCheck,
@@ -68,7 +69,7 @@ class IoPinnedClient extends http.BaseClient {
         port: port,
         matched: matched,
         presentedPins: List.unmodifiable(presented),
-        stack: 'dart:io',
+        stack: PinStack.dartIo,
       ),
     );
     return matched;

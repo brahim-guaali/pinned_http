@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
-import 'package:pinned_http/pinned_http.dart';
+import 'package:test/test.dart';
+import 'package:pinned_http/spki.dart';
 
 import 'fixtures.dart';
 

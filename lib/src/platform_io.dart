@@ -6,13 +6,14 @@ import 'cupertino_pinning.dart';
 import 'io_pinning.dart';
 import 'pins.dart';
 
+/// Creates the platform client behind `PinnedClient`.
 http.Client createPinnedClient(
   PinSet pins, {
   PinCheckCallback? onPinCheck,
   String Function(Uri url)? findProxy,
-  required bool useDartIo,
+  required bool forceDartIo,
 }) {
-  if (!useDartIo && (Platform.isIOS || Platform.isMacOS)) {
+  if (!forceDartIo && (Platform.isIOS || Platform.isMacOS)) {
     return cupertinoPinnedClient(pins, onPinCheck: onPinCheck);
   }
   return IoPinnedClient(pins, onPinCheck: onPinCheck, findProxy: findProxy);

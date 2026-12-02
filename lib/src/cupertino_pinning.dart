@@ -48,7 +48,7 @@ http.Client cupertinoPinnedClient(PinSet pins, {PinCheckCallback? onPinCheck}) {
           port: space.port,
           matched: matched,
           presentedPins: List.unmodifiable(presented),
-          stack: 'URLSession',
+          stack: PinStack.urlSession,
         ),
       );
       if (!matched) {
