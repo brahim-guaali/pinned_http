@@ -1,6 +1,6 @@
 # Device matrix
 
-Run on 2026-12-02 with `tool/selftest.sh` (branch `cronet`), one emulator or simulator at a time, against mitmproxy 11 (`--mode regular@8080 --mode reverse:https://httpbin.org@8443`). Raw output of each run is in [`device-matrix/`](device-matrix/).
+Run on 2026-12-02 with `tool/selftest.sh` (branch `cronet`), one emulator or simulator at a time, against mitmproxy 12 (`--mode regular@8080 --mode reverse:https://httpbin.org@8443`). Raw output of each run is in [`device-matrix/`](device-matrix/).
 
 ## What each case does
 
