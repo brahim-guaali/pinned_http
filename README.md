@@ -11,6 +11,8 @@ Your app talks only to servers that hold the keys you pinned, even when a certif
 
 `pinned_http` pins your server's **public key** for [`package:http`](https://pub.dev/packages/http) and checks it **on the connection that carries the request**, after the platform's normal certificate checks: `URLSession` on iOS and macOS, `dart:io` on Android, Linux and Windows.
 
+> **Status: a proposal, not yet validated by others.** pinned_http has had five independent code reviews and runs on emulators, simulators and three phones, with raw logs in [the device matrix](docs/device-matrix.md). It has not had an outside security audit, nobody else has used it in an app yet, and one person maintains it. If you try it, tell me what broke or what was missing in [Discussions](https://github.com/brahim-guaali/pinned_http/discussions) or an issue. That feedback decides what it becomes.
+
 ## Do you need this?
 
 Most apps should not pin. Google calls pinning ["not recommended for Android apps"](https://developer.android.com/privacy-and-security/security-ssl), and Apple says that ["in most cases, pinning is not necessary and should be avoided"](https://developer.apple.com/news/?id=g9ejcf8y): a pin you can't update can lock every installed copy of your app out of your server. Apple platforms also require [Certificate Transparency](https://support.apple.com/en-us/103214) for publicly trusted certificates, which exposes mis-issued ones. Pin when you must: [OWASP MASVS-NETWORK-2](https://mas.owasp.org/MASVS/controls/MASVS-NETWORK-2/) asks for identity pinning on endpoints you control, and security audits of banking, health and payment apps check it.
@@ -298,11 +300,11 @@ Found by independent reviews and the [device matrix](docs/device-matrix.md). Hel
 
 ## Contributing
 
-pinned_http is young, and help is welcome, from a typo fix to a dio adapter.
+pinned_http is a proposal looking for feedback. Help is welcome, from a typo fix to a dio adapter.
 
 - **Start here:** issues labelled [good first issue](https://github.com/brahim-guaali/pinned_http/labels/good%20first%20issue) are small and well described.
 - **Bigger pieces:** [help wanted](https://github.com/brahim-guaali/pinned_http/labels/help%20wanted), such as a dio adapter and connection limits on dart:io.
-- **Using it in production?** Share how you rotate keys in [Discussions](https://github.com/brahim-guaali/pinned_http/discussions). Real setups decide what comes next.
+- **Tried it?** Say what worked and what didn't in [Discussions](https://github.com/brahim-guaali/pinned_http/discussions), even if you decided not to use it. Reviews of the pin check itself are the most useful of all.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Security issues go privately through [SECURITY.md](SECURITY.md).
 

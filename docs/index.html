@@ -481,6 +481,7 @@ section { position: relative; }
     <div data-in>
       <p class="lede">Pin your server's public key. A proxy with a trusted CA gets a failed handshake, not your user's token.</p>
       <p class="lede-note">Public-key pinning for <code>package:http</code> in Dart and Flutter, checked on the connection that carries the request. iOS, macOS, Android, Linux and Windows.</p>
+      <p class="lede-note">A proposal, not yet validated by others: reviewed five times, tested on emulators, simulators and three phones. <a href="https://github.com/brahim-guaali/pinned_http/discussions">Tell me what you find.</a></p>
       <div class="actions">
         <a class="btn" href="https://pub.dev/packages/pinned_http">pinned_http on pub.dev</a>
         <a class="btn btn--plain" href="https://github.com/brahim-guaali/pinned_http">Source on GitHub</a>
@@ -833,6 +834,8 @@ openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary 
   </div>
   <div class="lim__grid">
     <ul class="qs">
+      <li><button class="q" type="button" aria-expanded="false" aria-controls="a-ready">Is this ready for production?</button>
+        <div class="a" id="a-ready"><p>Judge it yourself. The code has had five independent reviews and every result has a raw log in the repo, but no outside audit, no use in another app yet, and one maintainer. If your app must pin and stays on dart:io, try it with <code>reportOnly: true</code> first, read the reports, and <a class="link" href="https://github.com/brahim-guaali/pinned_http/discussions">tell me what you see</a>.</p></div></li>
       <li><button class="q" type="button" aria-expanded="false" aria-controls="a0">Should every app pin?</button>
         <div class="a" id="a0"><p><span class="no">No.</span> Google calls pinning <a class="link" href="https://developer.android.com/privacy-and-security/security-ssl">not recommended for Android apps</a>, and Apple says that <a class="link" href="https://developer.apple.com/news/?id=g9ejcf8y">in most cases it should be avoided</a>. Pin when you must, for example when an audit checks <a class="link" href="https://mas.owasp.org/MASVS/controls/MASVS-NETWORK-2/">MASVS-NETWORK-2</a>. If your requests go through <code>cronet_http</code> or <code>URLSession</code>, or through dart:io on iOS, and your pins are fixed at build time, the platform's own config pins them with no package. PinnedClient is for dart:io on Android and desktop, one pin list in Dart, and pins you choose at run time.</p></div></li>
       <li><button class="q" type="button" aria-expanded="true" aria-controls="a1">Does it stop a proxy whose CA the phone trusts?</button>
