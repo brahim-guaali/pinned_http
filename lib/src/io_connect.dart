@@ -88,24 +88,18 @@ Future<SecureSocket> connectVerified(
   Object? lastError;
   StackTrace? lastTrace;
   for (final proxy in proxies) {
-    Socket? tcp;
+    // TCP first, then TLS on that socket. Cancelling closes the TCP
+    // connection up to the start of the handshake (and the proxy tunnel);
+    // once SecureSocket.secure has taken the socket, dart:io gives no handle
+    // to stop the handshake, as with HttpClient itself.
+    Socket tcp;
     try {
-      if (proxy.host == null) {
-        final task = await SecureSocket.startConnect(
-          host,
-          port,
-          context: context,
-          onBadCertificate: untrusted,
-        );
-        onCancelable(task.cancel);
-        return _verified(await task.socket, verify);
-      }
-      final task = await Socket.startConnect(proxy.host, proxy.port!);
+      final task = await Socket.startConnect(
+        proxy.host ?? host,
+        proxy.port ?? port,
+      );
       onCancelable(task.cancel);
       tcp = await task.socket;
-      final connected = tcp;
-      // From here the connect task is done: cancelling closes the socket.
-      onCancelable(connected.destroy);
     } on SocketException catch (e, s) {
       // Could not reach this proxy (or the host): try the next entry, as
       // HttpClient does.
@@ -113,7 +107,11 @@ Future<SecureSocket> connectVerified(
       lastTrace = s;
       continue;
     }
-    await _tunnel(tcp, host, port, proxy.auth, tunnelTimeout);
+    final connected = tcp;
+    onCancelable(connected.destroy);
+    if (proxy.host != null) {
+      await _tunnel(tcp, host, port, proxy.auth, tunnelTimeout);
+    }
     final secure = await SecureSocket.secure(
       tcp,
       host: host,

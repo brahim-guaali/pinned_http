@@ -20,7 +20,12 @@ void main() {
     final ctx = SecurityContext()
       ..useCertificateChain('test/fixtures/localhost-rsa.pem')
       ..usePrivateKey('test/fixtures/localhost-rsa.key');
-    final server = await HttpServer.bindSecure('localhost', 0, ctx);
+    final server = await HttpServer.bindSecure(
+      InternetAddress.anyIPv6,
+      0,
+      ctx,
+      v6Only: false,
+    );
     server.listen((r) => r.response.close());
     final checks = <PinCheck>[];
     final c = PinnedClient(

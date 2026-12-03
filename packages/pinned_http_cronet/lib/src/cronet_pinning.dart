@@ -49,7 +49,6 @@ PinnedClient cronetPinnedClient({
     expires: expires,
     onPinCheck: onPinCheck,
     onProtocol: onProtocol,
-    preferHttp3: preferHttp3,
     findProxy: findProxy,
     forceDartIo: forceDartIo,
   );

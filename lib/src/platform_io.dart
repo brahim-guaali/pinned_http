@@ -19,14 +19,12 @@ http.Client createPinnedClient(
   ProtocolCallback? onProtocol,
   String Function(Uri url)? findProxy,
   required bool forceDartIo,
-  bool preferHttp3 = true,
   bool pinOnly = false,
   bool reportOnly = false,
   List<String>? extraRootCertificates,
   Duration? connectionTimeout,
 }) {
   if (defaultStack(forceDartIo: forceDartIo) == PinStack.urlSession) {
-    // preferHttp3 has no effect here: see cupertinoPinnedClient.
     return cupertinoPinnedClient(
       pins,
       onPinCheck: onPinCheck,

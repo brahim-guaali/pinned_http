@@ -14,8 +14,19 @@ pin-instead-of-validation behaviour.
   `HttpClient`'s rules (IPv6 addresses in brackets, a malformed answer throws
   an `HttpException`); a proxy gets 30 seconds to answer `CONNECT`, and
   cancelling a request closes its tunnel.
-* dart:io path: the `HttpClient`s are the SDK's own, whatever `HttpOverrides`
-  the app installed, so an override cannot drop the pin check.
+* dart:io path: requests to pinned hosts use the SDK's own `HttpClient`,
+  whatever `HttpOverrides` the app installed, so an override cannot drop the
+  pin check; unpinned hosts keep using the override.
+* dart:io path: aborting a request while its connection opens fails it at
+  once with `RequestAbortedException` and cancels that connection.
+* `PinCheck.matched` is about the key: with `pinOnly`, a pinned key on a
+  certificate outside its dates reports `matched: true` and fails with a
+  `HandshakeException`.
+* Removed `preferHttp3` from `PinnedClient`: it had no effect on `URLSession`
+  or dart:io. The Cronet add-on keeps its own.
+* In debug builds, a pinned host whose key matches but whose certificate
+  fails normal validation logs a hint to use `pinOnly` or
+  `extraRootCertificates`.
 * `pinOnly`: accept a pinned leaf key instead of normal validation (key and
   dates only), for servers without a publicly trusted certificate. Checked
   on the same path as the default (once per connection, proxies through the
@@ -24,8 +35,10 @@ pin-instead-of-validation behaviour.
   TCP, proxy tunnel and TLS handshake together.
 * `extraRootCertificates`: PEM roots trusted on the dart:io path in addition
   to the system's, for a private CA.
-* `expires` (`PinnedClient`, `PinSet`): when the pins stop applying; every
-  host then gets normal validation only.
+* `expires` (`PinnedClient`, `PinSet`): when the pins stop being enforced.
+  Checks still run and are reported (`PinCheck.expired`), mismatches are let
+  through, normal validation still applies, and plain `http://` to a pinned
+  host stays refused. Not with `pinOnly`.
 * `reportOnly`: run and report every check, let mismatches through. Not with
   `pinOnly`.
 * `PinCheck.trusted`: `false` when a pinned host's chain failed normal

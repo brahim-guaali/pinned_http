@@ -31,7 +31,7 @@ It returns a `PinnedClient`. On iOS, macOS and desktop it is exactly `PinnedClie
 - **Pin mapping:** an exact host pins that host only. `*.example.com` becomes `example.com` with `includeSubdomains: true`, which is stricter than `pinned_http` (the apex and deeper names are pinned too). If both `example.com` and `*.example.com` are pinned, Cronet gets one entry with the union of their pins. Pins expire at `expires` when it is given, or ten years ahead.
 - **Failures:** Cronet's `ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN` (net error -150) becomes a `PinMismatchException` with empty `presentedPins`: Cronet does not report the keys it saw. `onPinCheck` is never called on Cronet.
 - **Redirects:** followed in Dart, hop by hop, with `pinned_http`'s rules (`GET` and `HEAD` follow every redirect, other methods only a `303`, as a `GET`), so a redirect to `http://` on a pinned host is refused before anything is sent.
-- **`reportOnly`:** not available on Cronet, which enforces the pins inside its own TLS stack.
+- **Options of `PinnedClient` not available here:** `reportOnly`, `pinOnly`, `extraRootCertificates` and `connectionTimeout`. Cronet enforces the pins inside its own TLS stack and reports no checks (`onPinCheck` is never called), so none of them can apply; the dart:io fallback is built without them too.
 - **Protocol:** `onProtocol` gets Cronet's negotiated protocol per hop.
 - **Proxy:** Cronet follows the system proxy; `findProxy` only applies after a fallback.
 

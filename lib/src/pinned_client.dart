@@ -42,10 +42,6 @@ class PinnedClient extends http.BaseClient {
   ///   Exceptions it throws are ignored. On the dart:io path it is always
   ///   `http/1.1`, reported for each redirect hop when its response body has
   ///   been read.
-  /// * `preferHttp3`: on Cronet (Android), try QUIC (h3) first for pinned
-  ///   hosts. It has no effect on `URLSession`, which moves to h3 by itself
-  ///   once a server advertises it with `Alt-Svc`, nor on dart:io, which
-  ///   speaks HTTP/1.1 only.
   /// * `findProxy`: proxy selection for the dart:io path only (same contract
   ///   as `HttpClient.findProxy`). `URLSession` follows the system settings.
   /// * `forceDartIo`: use the dart:io path on iOS and macOS too, for tests or
@@ -58,9 +54,11 @@ class PinnedClient extends http.BaseClient {
   /// * `extraRootCertificates` (dart:io path only): PEM certificates trusted
   ///   as roots in addition to the system's, for a private CA. Prefer it to
   ///   `pinOnly`: the chain and host name are still checked.
-  /// * `expires`: when the pins stop applying. From then on every host gets
-  ///   normal validation only, so an app that is never updated cannot stay
-  ///   locked out by a lost key past that date. Pick a date a few months
+  /// * `expires`: when the pins stop being enforced. From then on checks
+  ///   still run and are reported (`PinCheck.expired`) but a mismatch is let
+  ///   through, so an app that is never updated cannot stay locked out by a
+  ///   lost key past that date. Normal validation still applies. Not with
+  ///   `pinOnly`. Pick a date a few months
   ///   after your next planned release, and move it with each release.
   /// * `reportOnly` (not with `pinOnly`): run and report every check through
   ///   `onPinCheck`, but let mismatches through. Normal validation still
@@ -74,7 +72,6 @@ class PinnedClient extends http.BaseClient {
     required Map<String, List<String>> pins,
     PinCheckCallback? onPinCheck,
     ProtocolCallback? onProtocol,
-    bool preferHttp3 = true,
     String Function(Uri url)? findProxy,
     bool forceDartIo = false,
     bool pinOnly = false,
@@ -86,7 +83,6 @@ class PinnedClient extends http.BaseClient {
          PinSet(pins, expires: expires),
          onPinCheck,
          onProtocol,
-         preferHttp3,
          findProxy,
          forceDartIo,
          pinOnly,
@@ -99,7 +95,6 @@ class PinnedClient extends http.BaseClient {
     this.pins,
     PinCheckCallback? onPinCheck,
     ProtocolCallback? onProtocol,
-    bool preferHttp3,
     String Function(Uri url)? findProxy,
     bool forceDartIo,
     bool pinOnly,
@@ -113,7 +108,6 @@ class PinnedClient extends http.BaseClient {
         onProtocol: onProtocol,
         findProxy: findProxy,
         forceDartIo: forceDartIo,
-        preferHttp3: preferHttp3,
         pinOnly: pinOnly,
         reportOnly: reportOnly,
         extraRootCertificates: extraRootCertificates,

@@ -13,7 +13,6 @@ http.Client createPinnedClient(
   ProtocolCallback? onProtocol,
   String Function(Uri url)? findProxy,
   required bool forceDartIo,
-  bool preferHttp3 = true,
   bool pinOnly = false,
   bool reportOnly = false,
   Duration? connectionTimeout,

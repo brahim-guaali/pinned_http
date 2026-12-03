@@ -1,6 +1,7 @@
 // The dart:io path: Android, Linux, Windows, and anywhere `forceDartIo` is set.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -50,9 +51,11 @@ class IoPinnedClient extends http.BaseClient {
   }) : _onPinCheck = onPinCheck,
        _onProtocol = onProtocol,
        _reportOnly = reportOnly {
-    if (pinOnly && reportOnly) {
+    if (pinOnly && (reportOnly || _pins.expires != null)) {
       throw ArgumentError(
-        'pinOnly and reportOnly together would accept any certificate',
+        'pinOnly cannot be combined with reportOnly or expires: without '
+        'normal validation, a pin that is not enforced accepts any '
+        'certificate',
       );
     }
     final roots = extraRootCertificates ?? const [];
@@ -76,6 +79,9 @@ class IoPinnedClient extends http.BaseClient {
       ..connectionFactory = (uri, _, _) async {
         void Function()? cancel;
         var cancelled = false;
+        // The abort trigger of the request that asked for this connection
+        // (see _sendOne).
+        final abort = Zone.current[_abortKey] as Future<void>?;
         final socket = connectVerified(
           uri.host,
           uri.port,
@@ -96,6 +102,7 @@ class IoPinnedClient extends http.BaseClient {
           cancel?.call();
         }
 
+        if (abort != null) unawaited(abort.then((_) => cancelAll()));
         return ConnectionTask.fromSocket(
           connectionTimeout == null
               ? socket
@@ -103,6 +110,10 @@ class IoPinnedClient extends http.BaseClient {
                   connectionTimeout,
                   onTimeout: () {
                     cancelAll();
+                    // A handshake that still completes is closed at once.
+                    unawaited(
+                      socket.then((s) => s.destroy(), onError: (Object _) {}),
+                    );
                     throw SocketException(
                       'Connection to ${uri.host}:${uri.port} timed out '
                       'after ${connectionTimeout.inMilliseconds} ms',
@@ -112,7 +123,9 @@ class IoPinnedClient extends http.BaseClient {
           cancelAll,
         );
       };
-    final plain = _sdkHttpClient(roots.isEmpty ? null : trust())
+    // Unpinned hosts use whatever HttpOverrides the app installed (Flutter's
+    // widget tests block the network that way); pinned hosts never do.
+    final plain = HttpClient(context: roots.isEmpty ? null : trust())
       ..connectionTimeout = connectionTimeout;
     if (findProxy != null) plain.findProxy = findProxy;
     _pinned = IOClient(pinned);
@@ -130,6 +143,7 @@ class IoPinnedClient extends http.BaseClient {
     } on FormatException {
       matched = false;
     }
+    final expired = _pins.expired;
     reportPinCheck(
       _onPinCheck,
       PinCheck(
@@ -138,9 +152,10 @@ class IoPinnedClient extends http.BaseClient {
         matched: matched,
         presentedPins: List.unmodifiable(presented),
         stack: PinStack.dartIo,
+        expired: expired,
       ),
     );
-    if (!matched && !_reportOnly) {
+    if (!matched && !_reportOnly && !expired) {
       throw PinMismatchException(
         host: host,
         presentedPins: List.unmodifiable(presented),
@@ -169,8 +184,21 @@ class IoPinnedClient extends http.BaseClient {
         presentedPins: List.unmodifiable(presented),
         stack: PinStack.dartIo,
         trusted: false,
+        expired: _pins.expired,
       ),
     );
+    assert(() {
+      if (matched) {
+        developer.log(
+          '$host presents a pinned key, but its certificate failed normal '
+          'validation. For a self-signed server use pinOnly: true; for a '
+          'private CA pass its root in extraRootCertificates.',
+          name: 'pinned_http',
+          level: 900,
+        );
+      }
+      return true;
+    }());
   }
 
   final PinSet _pins;
@@ -200,7 +228,7 @@ class IoPinnedClient extends http.BaseClient {
       PinCheck(
         host: host,
         port: port,
-        matched: keyMatched && inDates,
+        matched: keyMatched,
         presentedPins: List.unmodifiable(presented),
         stack: PinStack.dartIo,
       ),
@@ -282,7 +310,24 @@ class IoPinnedClient extends http.BaseClient {
     if (!request.url.isScheme('https') || !_pins.isPinned(host)) {
       return _plain.send(request);
     }
-    return _pinned.send(request);
+    final abort = request.abortTrigger;
+    if (abort == null) return _pinned.send(request);
+    // IOClient honours an abort only once the connection is open: fail at
+    // once, and cancel the connection being opened for this request.
+    return Future.any([
+      runZoned(() => _pinned.send(request), zoneValues: {_abortKey: abort}),
+      abort.then<IOStreamedResponse>((_) {
+        // Nothing will send the body now: drain it, so the caller's sink
+        // still accepts data and closes. If HttpClient already listens to
+        // it, it is being consumed there.
+        try {
+          unawaited(request.body?.drain<void>().catchError((Object _) {}));
+        } on StateError {
+          // Already listened to.
+        }
+        throw http.RequestAbortedException(request.url);
+      }),
+    ]);
   }
 
   @override
@@ -303,12 +348,18 @@ HttpClient _sdkHttpClient(SecurityContext? context) =>
 
 class _SdkHttpOverrides extends HttpOverrides {}
 
+/// Zone key for the abort trigger of the request opening a connection.
+final _abortKey = Object();
+
 /// One hop of a request: its own URL and method, the caller's body stream
 /// (first hop only) and abort trigger.
 class _Hop extends http.BaseRequest with http.Abortable {
   _Hop(super.method, super.url, this._body, this.abortTrigger);
 
   final Stream<List<int>>? _body;
+
+  /// The body stream, for draining it after an early abort.
+  Stream<List<int>>? get body => _body;
 
   @override
   final Future<void>? abortTrigger;

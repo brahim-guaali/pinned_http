@@ -14,7 +14,12 @@ Future<HttpServer> serve(String cert, [String? key]) async {
   final ctx = SecurityContext()
     ..useCertificateChain('test/fixtures/$cert.pem')
     ..usePrivateKey('test/fixtures/$key.key');
-  final server = await HttpServer.bindSecure('localhost', 0, ctx);
+  final server = await HttpServer.bindSecure(
+    InternetAddress.anyIPv6,
+    0,
+    ctx,
+    v6Only: false,
+  );
   server.listen((req) {
     req.response
       ..write('ok')
@@ -284,7 +289,7 @@ void suite(bool pinOnly) {
       c.close();
     });
 
-    test('expired pins: normal validation only', () async {
+    test('expired pins: reported, not enforced', () async {
       await server.close(force: true);
       server = await serve('ca-other');
       url = Uri.parse('https://localhost:${server.port}/');
@@ -302,7 +307,9 @@ void suite(bool pinOnly) {
       checks.clear();
       final past = until(DateTime.now().subtract(const Duration(seconds: 1)));
       expect((await past.get(url)).body, 'ok');
-      expect(checks, isEmpty, reason: 'expired pins are not checked');
+      // Still checked and reported, not enforced.
+      expect(checks.single.matched, isFalse);
+      expect(checks.single.expired, isTrue);
       live.close();
       past.close();
     });
@@ -318,7 +325,8 @@ void suite(bool pinOnly) {
         await expectLater(c.get(url), throwsA(isA<PinMismatchException>()));
         c.close();
       }, overrides);
-      expect(overrides.created, 0);
+      // Only the client for unpinned hosts goes through the override.
+      expect(overrides.created, 1);
     });
 
     test(
@@ -346,6 +354,47 @@ void suite(bool pinOnly) {
         await silent.close();
       },
     );
+
+    test('an abort while the connection opens fails at once and closes the '
+        'tunnel', () async {
+      final silent = await ServerSocket.bind('127.0.0.1', 0);
+      final closed = Completer<void>();
+      silent.listen(
+        (s) => s.listen(
+          (_) {},
+          onDone: () {
+            if (!closed.isCompleted) closed.complete();
+            s.destroy();
+          },
+          onError: (_) {},
+        ),
+      );
+      final c = PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        forceDartIo: true,
+        extraRootCertificates: roots,
+        findProxy: (_) => 'PROXY 127.0.0.1:${silent.port}',
+      );
+      final abort = Completer<void>();
+      final request = http.AbortableRequest(
+        'GET',
+        url,
+        abortTrigger: abort.future,
+      );
+      final pending = c.send(request);
+      final failed = expectLater(
+        pending,
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      abort.complete();
+      await failed.timeout(const Duration(seconds: 5));
+      await closed.future.timeout(const Duration(seconds: 5));
+      c.close();
+      await silent.close();
+    });
 
     test('a proxy that never answers CONNECT times out', () async {
       final silent = await ServerSocket.bind('127.0.0.1', 0);
@@ -416,7 +465,8 @@ void suite(bool pinOnly) {
           ),
         ),
       );
-      expect(checks.single.matched, isFalse);
+      // The key matched; the dates failed.
+      expect(checks.single.matched, isTrue);
     } else {
       // Normal validation refuses it; the check is reported as untrusted.
       await expectLater(c.get(url), throwsA(isA<HandshakeException>()));

@@ -30,7 +30,12 @@ Future<HttpServer> tls(
   final ctx = SecurityContext()
     ..useCertificateChain('test/fixtures/$cert.pem')
     ..usePrivateKey('test/fixtures/${key ?? keyOf(cert)}.key');
-  final server = await HttpServer.bindSecure('localhost', 0, ctx);
+  final server = await HttpServer.bindSecure(
+    InternetAddress.anyIPv6,
+    0,
+    ctx,
+    v6Only: false,
+  );
   server.listen(handler);
   return server;
 }

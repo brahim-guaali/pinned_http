@@ -1,3 +1,4 @@
+import 'package:http/http.dart' show ClientException;
 import 'package:test/test.dart';
 import 'package:pinned_http/pinned_http.dart';
 
@@ -111,9 +112,38 @@ void main() {
     final past = PinSet({
       'api.example.com': [a, b],
     }, expires: DateTime.now().subtract(const Duration(seconds: 1)));
-    expect(past.isPinned('api.example.com'), isFalse);
-    expect(past.forHost('api.example.com'), isNull);
+    // Still listed: checks are reported and plain http stays refused.
+    expect(past.isPinned('api.example.com'), isTrue);
     expect(past.expired, isTrue);
+  });
+
+  test('pinOnly with expires is refused', () {
+    expect(
+      () => PinnedClient(
+        pins: {
+          'api.example.com': [a, b],
+        },
+        forceDartIo: true,
+        pinOnly: true,
+        expires: DateTime.utc(2030),
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('plain http to a pinned host stays refused after expiry', () {
+    final c = PinnedClient(
+      pins: {
+        'api.example.com': [a, b],
+      },
+      forceDartIo: true,
+      expires: DateTime.now().subtract(const Duration(days: 1)),
+    );
+    expect(
+      c.get(Uri.parse('http://api.example.com/')),
+      throwsA(isA<ClientException>()),
+    );
+    c.close();
   });
 
   test('pinOnly with reportOnly is refused', () {

@@ -504,7 +504,7 @@ section { position: relative; }
 <section class="results sec wrap" id="results" aria-labelledby="results-h">
   <div class="results__head" data-in>
     <h2 class="sec-head" id="results-h">Tested through mitmproxy</h2>
-    <p class="sec-intro">The same request, with a bearer token, sent through a proxy whose CA the device trusts. The plain client hands the proxy everything. PinnedClient refuses during the handshake, on the same connection, before a byte of the request leaves.</p>
+    <p class="sec-intro">The same request, with a bearer token, sent through a proxy whose CA the device trusts. The plain client hands the proxy everything. PinnedClient refuses the connection right after the handshake, on the same connection, before a byte of the request leaves.</p>
   </div>
   <figure class="dg-fig dg-fig--wide">
     <div class="dg-scroll"><svg class="dg" viewBox="0 0 1200 630" role="img" aria-labelledby="dg-before-after-t dg-before-after-d" id="dg-ba" tabindex="0"><title id="dg-before-after-t">Plain client vs PinnedClient through a proxy with a trusted CA</title><desc id="dg-before-after-d">Top: a plain http.Client sends GET /me to a proxy whose CA the device trusts; the proxy reads the token Bearer demo-token-123 in clear and forwards the request to the server. Bottom: PinnedClient sends the same request; at the proxy the server key check on the same connection fails, the handshake stops, and nothing reaches the server or leaks.</desc><style>
@@ -525,7 +525,7 @@ section { position: relative; }
   </figure>
   <div class="results__grid">
     <div data-in>
-      <h3 class="results__sub">What happened on real devices</h3>
+      <h3 class="results__sub">What happened on emulators and simulators</h3>
       <p class="setup">Setup: mitmproxy 12 on a Mac. iOS 27 simulator with the mitmproxy CA added as a trusted root. Rooted Android 13 emulator with the mitmproxy CA installed as a system CA, so the proxy passes normal validation and only the pin stands in its way. Every request carried <code>Authorization: Bearer demo-token-123</code>. For the pinned clients mitmproxy logged "Client TLS handshake failed".</p>
     </div>
     <div>
@@ -842,7 +842,7 @@ openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary 
       <li><button class="q" type="button" aria-expanded="false" aria-controls="a3">Does it work in Flutter web?</button>
         <div class="a" id="a3"><p><span class="no">No.</span> Browsers don't let pages pin. PinnedClient throws UnsupportedError on the web.</p></div></li>
       <li><button class="q" type="button" aria-expanded="false" aria-controls="a4">Does it replace TLS set up properly on my server?</button>
-        <div class="a" id="a4"><p><span class="no">No.</span> It adds to normal TLS hygiene; it doesn't replace it. On every platform the normal certificate checks run first, then the pin.</p></div></li>
+        <div class="a" id="a4"><p><span class="no">No.</span> It adds to normal TLS hygiene; it doesn't replace it. On every platform the normal certificate checks run first, then the pin; on dart:io you can opt out of the first step with <code>pinOnly</code>, for self-signed servers only.</p></div></li>
       <li><button class="q" type="button" aria-expanded="false" aria-controls="a5">HTTP/2 or HTTP/3 on Android?</button>
         <div class="a" id="a5"><p><span class="yes">With Android's own config.</span> PinnedClient uses dart:io there, so HTTP/1.1. For HTTP/2 and HTTP/3, use <code>cronet_http</code> with a Network Security Config <code>&lt;pin-set&gt;</code>.</p></div></li>
       <li><button class="q" type="button" aria-expanded="false" aria-controls="a6">What about a redirect to another host?</button>
@@ -862,8 +862,8 @@ openssl pkey -in backup.key -pubout -outform der | openssl dgst -sha256 -binary 
       <p>The same check for apps built on dio, which uses its own adapters instead of an <code>http.Client</code>.</p>
     </li>
     <li data-in>
-      <h3>Timeouts and connection limits on dart:io</h3>
-      <p>Connect timeouts, idle limits and a user agent, set on the client instead of on each request.</p>
+      <h3>Connection limits on dart:io</h3>
+      <p>Idle timeouts, connections per host and a user agent, set on the client instead of on each request.</p>
     </li>
     <li data-in>
       <h3>Signed remote pin updates</h3>

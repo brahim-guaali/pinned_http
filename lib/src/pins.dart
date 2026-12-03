@@ -14,10 +14,12 @@ import 'spki.dart';
 /// key kept offline. With a single pin, losing or rotating that key locks
 /// every installed copy of the app out of the server until users update.
 ///
-/// With [expires], the pins stop applying at that time: every host then gets
-/// normal certificate validation only, as with Android's
-/// `<pin-set expiration>`. It caps how long an app that is never updated can
-/// be locked out by a lost key.
+/// With [expires], the pins stop being enforced at that time, as with
+/// Android's `<pin-set expiration>`: checks still run and are reported
+/// (`PinCheck.expired`), a mismatch is let through, and normal certificate
+/// validation still applies. Plain `http://` to a pinned host stays refused.
+/// It caps how long an app that is never updated can be locked out by a lost
+/// key.
 class PinSet {
   /// Validates [pins] and throws [ArgumentError] when a host or pin is
   /// malformed, or a host has fewer than two different pins.
@@ -26,7 +28,7 @@ class PinSet {
 
   final Map<String, Set<String>> _pins;
 
-  /// When the pins stop applying, or `null` for never.
+  /// When the pins stop being enforced, or `null` for never.
   final DateTime? expires;
 
   /// Whether [expires] has passed.
@@ -35,10 +37,9 @@ class PinSet {
     return e != null && !DateTime.now().isBefore(e);
   }
 
-  /// The pins for [host], or `null` when [host] is not pinned (or the pins
-  /// have [expired]).
+  /// The pins for [host], or `null` when [host] is not pinned. Expired pins
+  /// are still returned: see [expired].
   Set<String>? forHost(String host) {
-    if (expired) return null;
     final h = _normalizeHost(host);
     final exact = _pins[h];
     if (exact != null) return exact;
@@ -181,6 +182,7 @@ class PinCheck {
     required this.presentedPins,
     required this.stack,
     this.trusted = true,
+    this.expired = false,
   });
 
   /// The host that was checked, as the request URL names it.
@@ -189,8 +191,14 @@ class PinCheck {
   /// The port of the connection.
   final int port;
 
-  /// Whether a presented certificate matched a pin.
+  /// Whether a presented certificate's key matched a pin. With `pinOnly`, a
+  /// matching key on a certificate outside its dates still fails, with a
+  /// `HandshakeException`.
   final bool matched;
+
+  /// Whether the pins had expired (`PinnedClient.expires`): the check was
+  /// only reported, a mismatch did not block the request.
+  final bool expired;
 
   /// Whether the chain passed normal validation (trust store, host name,
   /// dates). When it did not, the connection fails on that, whatever
@@ -209,7 +217,7 @@ class PinCheck {
   @override
   String toString() =>
       'PinCheck(${stack.name} $host:$port '
-      '${trusted ? '' : 'UNTRUSTED '}'
+      '${trusted ? '' : 'UNTRUSTED '}${expired ? 'EXPIRED ' : ''}'
       '${matched ? 'matched' : 'MISMATCH'} $presentedPins)';
 }
 

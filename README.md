@@ -188,7 +188,7 @@ PinnedClient(
 
 `PinCheck.trusted` is `false` when a pinned host's chain failed normal validation (an intercepting proxy whose CA the device does not trust, a broken certificate); that connection fails whatever the mode.
 
-**Set an expiry.** `expires` is when the pins stop applying; from then on every host gets normal validation only. It caps how long a copy of the app that is never updated can be locked out by a lost key. Pick a date a few months after your next planned release, and move it with each release.
+**Set an expiry.** `expires` is when the pins stop being enforced. From then on, checks still run and are reported with `PinCheck.expired`, a mismatch is let through, normal validation still applies, and plain `http://` to a pinned host stays refused. It caps how long a copy of the app that is never updated can be locked out by a lost key. It reads the device clock, so a clock set far ahead ends enforcement early: watch for `expired` reports in your logs. Not available with `pinOnly`. Pick a date a few months after your next planned release, and move it with each release.
 
 ```dart
 PinnedClient(pins: pins, expires: DateTime.utc(2027, 9, 1));
@@ -242,9 +242,11 @@ PinnedClient(
 - **iOS and macOS:** the protocol `URLSession` reports in the request's metrics (the last transaction). Requests that fail before a response (a pin mismatch, for example) are not reported.
 - **dart:io:** always `http/1.1`, once per redirect hop, when that hop's response body has been read.
 
+**Counting checks.** `onPinCheck` runs once per new TLS connection on dart:io, and once per trust challenge on `URLSession`, which reuses its trust result across connections to the same host. Compare mismatch rates within one stack, not across stacks.
+
 Exceptions thrown by `onProtocol` are ignored, like `onPinCheck`.
 
-`preferHttp3` is for stack add-ons built on `package:pinned_http/stack.dart`; it has no effect on `URLSession` or `dart:io`. `URLSession` moves to h3 on its own when a server advertises it with an `Alt-Svc` header (on a later connection), and `HttpClient` speaks HTTP/1.1 only.
+`URLSession` moves to h3 on its own when a server advertises it with an `Alt-Svc` header (on a later connection), and `HttpClient` speaks HTTP/1.1 only.
 
 ## Android with Cronet or OkHttp
 
@@ -262,7 +264,7 @@ Use Android's own Network Security Config `<pin-set>` with `cronet_http` or `ok_
 
 **Does it work with dio?** Not directly: dio has its own adapters. `PinnedClient` is for `package:http` and anything that accepts an `http.Client`.
 
-**What if my app sets `HttpOverrides`?** `PinnedClient` builds its `HttpClient`s with the SDK's own implementation, whatever override is installed, so an override cannot drop the pin check. Your override does not apply to `PinnedClient`'s requests.
+**What if my app sets `HttpOverrides`?** Requests to unpinned hosts go through your override as usual. Requests to pinned hosts always use the SDK's own `HttpClient`, so an override cannot drop the pin check. In Flutter widget tests, which block the network with an override, give the widget a fake `http.Client` instead of a `PinnedClient`.
 
 **Does it support the web?** No, and nothing can: a page never sees the certificate, and browsers removed HTTP Public Key Pinning in 2018. `PinnedClient` throws `UnsupportedError` there, so a web build fails loudly instead of running unpinned. On Flutter web, use `package:http`'s `BrowserClient` behind a conditional import, and rely on what the browser enforces: normal validation, Certificate Transparency (Chrome and Safari require it), and HSTS on your domain (preloaded if you can).
 
@@ -281,7 +283,7 @@ Use Android's own Network Security Config `<pin-set>` with `cronet_http` or `ok_
 Found by independent reviews and the [device matrix](docs/device-matrix.md). Help is welcome on any of them.
 
 - **No remote pin updates built in.** To change pins remotely, fetch your pin config (over a channel you trust), build a new `PinnedClient` and swap it in. `expires` caps the damage of a lost key in the meantime.
-- **Settings a real app may need are not exposed yet:** connection limits and idle timeouts on dart:io, user agent, client certificates (mTLS), iOS background sessions. `connectionTimeout` limits how long a dart:io connection may take to open; set whole-request timeouts with `.timeout()`.
+- **Settings a real app may need are not exposed yet:** connection limits and idle timeouts on dart:io, user agent, client certificates (mTLS), iOS background sessions. `connectionTimeout` limits how long a dart:io connection may take to open, and aborting a request (`AbortableRequest`) while its connection opens fails it at once. A TLS handshake already under way when either fires runs on in the background until the server answers or closes: dart:io gives no handle to stop it, as with a plain `HttpClient`. Set whole-request timeouts with `.timeout()`.
 - **iOS runs the system trust check in the challenge callback**, on the Dart thread. Measure it on a device if you send many first requests at once.
 - **What a mismatch reports differs by stack.** A certificate the system does not trust (a captive portal, a TLS-inspecting proxy whose CA is not installed) fails normal validation first on both stacks, with the platform's usual error. `PinMismatchException.presentedPins` holds the whole chain on iOS and the leaf on dart:io.
 - **The CLI reads one certificate.** A server with both RSA and ECDSA certificates may show your app the other key: pin from your key files.
@@ -295,7 +297,7 @@ Found by independent reviews and the [device matrix](docs/device-matrix.md). Hel
 pinned_http is young, and help is welcome, from a typo fix to a dio adapter.
 
 - **Start here:** issues labelled [good first issue](https://github.com/brahim-guaali/pinned_http/labels/good%20first%20issue) are small and well described.
-- **Bigger pieces:** [help wanted](https://github.com/brahim-guaali/pinned_http/labels/help%20wanted), such as a dio adapter and connection timeouts on dart:io.
+- **Bigger pieces:** [help wanted](https://github.com/brahim-guaali/pinned_http/labels/help%20wanted), such as a dio adapter and connection limits on dart:io.
 - **Using it in production?** Share how you rotate keys in [Discussions](https://github.com/brahim-guaali/pinned_http/discussions). Real setups decide what comes next.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Security issues go privately through [SECURITY.md](SECURITY.md).
