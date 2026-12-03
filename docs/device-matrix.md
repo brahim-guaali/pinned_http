@@ -30,7 +30,7 @@ Run on 2026-12-02 with `tool/selftest.sh`, one emulator or simulator at a time, 
 | iPhone 17 Pro, iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
 | iPad Pro 11" (M5), iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
 | Android 16 (API 36), Google Play, 0.3.0 | dart:io (*default*) + Cronet (Play Services) | user CA: dart:io blocks it on normal validation, Cronet via `debug-overrides` | 16 / 16, h3 pinned ([raw](device-matrix/android-36-play-0.3.0-default.txt)) |
-| Android 7.0 (API 24), no Google Play, 0.3.0 | dart:io (*default*) | added to the unpinned client | 6 / 8: the right pin fails normal validation, the system store lacks ISRG Root X1 ([raw](device-matrix/android-24-aosp-0.3.0-default.txt)) |
+| Android 7.0 (API 24), no Google Play, 0.3.0 | dart:io (*default*) | added to the unpinned client | 6 / 8: the right pin fails normal validation, the system store lacks ISRG Root X1 ([raw](device-matrix/android-24-aosp-0.3.0-default.txt)); each failure is reported with `trusted: false` and the leaf's key, `matched: true` for the right pin ([raw](device-matrix/android-24-aosp-0.3.0-untrusted-leaf.txt)) |
 | Android 7.0 (API 24), no Google Play, 0.3.0, ISRG Root X1 in `extraRootCertificates` | dart:io (*default*) | added to the unpinned client | 8 / 8 ([raw](device-matrix/android-24-aosp-0.3.0-isrg-root.txt)) |
 | Android 16 (API 36), Google Play | dart:io (`pinOnly`) + Cronet (Play Services) | dart:io: added to the unpinned client; Cronet: user CA via `debug-overrides` | 16 / 16, h3 pinned |
 | Android 16 (API 36), no Google Play (as on Huawei) | dart:io (`pinOnly`); Cronet unavailable | added to the unpinned client | 8 / 8 |

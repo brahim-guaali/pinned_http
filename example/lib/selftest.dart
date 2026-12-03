@@ -94,7 +94,15 @@ Future<void> _run() async {
     bool io = false,
   }) => PinnedClient(
     pins: {host: pins},
-    onPinCheck: checks.add,
+    onPinCheck: (c) {
+      checks.add(c);
+      if (!c.trusted) {
+        _log(
+          'UNTRUSTED ${c.host} matched=${c.matched} '
+          'leaf=${c.presentedPins.contains(_leaf)} pins=${c.presentedPins}',
+        );
+      }
+    },
     findProxy: proxy == null ? null : (_) => 'PROXY $proxy',
     forceDartIo: io,
     extraRootCertificates: _extraRoot.isEmpty
@@ -157,23 +165,27 @@ Future<void> _run() async {
   );
 
   // 3: every new connection is checked.
-  checks.clear();
-  final c = pinned(directHost, [_leaf, _backup]);
-  for (var i = 0; i < 3; i++) {
-    final r = http.Request('GET', Uri.parse(_direct))
-      ..persistentConnection = false
-      ..headers.addAll(_headers);
-    await (await c.send(r)).stream.drain<void>();
+  try {
+    checks.clear();
+    final c = pinned(directHost, [_leaf, _backup]);
+    for (var i = 0; i < 3; i++) {
+      final r = http.Request('GET', Uri.parse(_direct))
+        ..persistentConnection = false
+        ..headers.addAll(_headers);
+      await (await c.send(r)).stream.drain<void>();
+    }
+    final closeChecks = checks.length;
+    checks.clear();
+    for (var i = 0; i < 3; i++) {
+      await c.get(Uri.parse(_direct));
+    }
+    c.close();
+    _log(
+      '3 checks: $closeChecks for 3 Connection:close requests, ${checks.length} for 3 more keep-alive requests ($stack)',
+    );
+  } on Exception catch (e) {
+    _log('FAIL 3 checks: ${e.toString().split('\n').first}');
   }
-  final closeChecks = checks.length;
-  checks.clear();
-  for (var i = 0; i < 3; i++) {
-    await c.get(Uri.parse(_direct));
-  }
-  c.close();
-  _log(
-    '3 checks: $closeChecks for 3 Connection:close requests, ${checks.length} for 3 more keep-alive requests ($stack)',
-  );
   if (Platform.isAndroid) await _cronet(directHost);
   _log('DONE');
 }

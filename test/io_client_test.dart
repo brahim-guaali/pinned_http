@@ -176,6 +176,24 @@ void suite(bool pinOnly) {
       c.close();
     });
 
+    test('a chain with an unknown root reports the leaf', () async {
+      // A CA chain (leaf, then the CA) whose root the client does not trust,
+      // as on Android 7 without ISRG Root X1: the report names the leaf, not
+      // the certificate where validation failed.
+      final c = PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        onPinCheck: checks.add,
+        forceDartIo: true,
+      );
+      await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
+      expect(checks.single.trusted, isFalse);
+      expect(checks.single.presentedPins, [leaf]);
+      expect(checks.single.matched, isTrue);
+      c.close();
+    });
+
     test('a pinned key does not stand in for the host name', () async {
       // A trusted chain with the pinned key, asked for by a name it does not
       // cover: *.localhost matches one label, not a.b.localhost.

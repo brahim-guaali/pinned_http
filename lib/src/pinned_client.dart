@@ -65,8 +65,13 @@ class PinnedClient extends http.BaseClient {
   ///   applies. For rolling pinning out: ship it reporting, read the reports,
   ///   then enforce.
   /// * `connectionTimeout` (dart:io path only): how long opening a
-  ///   connection may take, TCP, proxy tunnel and TLS handshake together.
-  ///   Without it, the operating system's TCP timeout applies. On iOS and
+  ///   connection may take. For pinned hosts it covers TCP, the proxy tunnel
+  ///   and the TLS handshake together; unpinned hosts get
+  ///   `HttpClient.connectionTimeout`. A request that times out (or is
+  ///   aborted) during the TLS handshake fails at once, but dart:io cannot
+  ///   stop a handshake under way: that socket closes when the handshake
+  ///   ends or the server drops it, as with `HttpClient` itself. Without a
+  ///   timeout, the operating system's TCP timeout applies. On iOS and
   ///   macOS, `URLSession`'s own timeouts apply.
   PinnedClient({
     required Map<String, List<String>> pins,
@@ -80,7 +85,7 @@ class PinnedClient extends http.BaseClient {
     bool reportOnly = false,
     Duration? connectionTimeout,
   }) : this._(
-         PinSet(pins, expires: expires),
+         _checked(PinSet(pins, expires: expires), pinOnly, reportOnly),
          onPinCheck,
          onProtocol,
          findProxy,
@@ -113,6 +118,19 @@ class PinnedClient extends http.BaseClient {
         extraRootCertificates: extraRootCertificates,
         connectionTimeout: connectionTimeout,
       );
+
+  static PinSet _checked(PinSet pins, bool pinOnly, bool reportOnly) {
+    // Checked here, on every platform, so a configuration that works on iOS
+    // cannot throw only on Android.
+    if (pinOnly && (reportOnly || pins.expires != null)) {
+      throw ArgumentError(
+        'pinOnly cannot be combined with reportOnly or expires: without '
+        'normal validation, a pin that is not enforced accepts any '
+        'certificate',
+      );
+    }
+    return pins;
+  }
 
   PinnedClient._fromStack(this.pins, this._inner, this.stack);
 

@@ -141,4 +141,32 @@ void main() {
       expect(checks.first.trusted, isTrue);
     },
   );
+
+  test(
+    'URLSession expires: past the date, a mismatch is reported and let through',
+    () async {
+      final checks = <PinCheck>[];
+      final client = PinnedClient(
+        pins: {
+          host: [unknownPin, expectedPins['backup-rsa']!],
+        },
+        onPinCheck: checks.add,
+        expires: DateTime.now().subtract(const Duration(days: 1)),
+      );
+      try {
+        final r = await client.get(Uri.https(host, '/'));
+        expect(r.statusCode, lessThan(500));
+      } on ClientException catch (e) {
+        if (e is PinMismatchException) rethrow;
+        markTestSkipped('offline: $e');
+        return;
+      } finally {
+        client.close();
+      }
+      expect(checks, isNotEmpty);
+      expect(checks.first.matched, isFalse);
+      expect(checks.first.expired, isTrue);
+      expect(checks.first.trusted, isTrue);
+    },
+  );
 }

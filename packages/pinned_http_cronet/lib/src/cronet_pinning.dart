@@ -12,7 +12,10 @@ import 'mapping.dart';
 /// Creates a [PinnedClient] that sends through Cronet on Android, with
 /// [pins] enforced by Cronet's own certificate verifier.
 ///
-/// Takes the same arguments as [PinnedClient], plus [onFallback].
+/// Takes `pins`, `onPinCheck`, `onProtocol`, `findProxy` and `expires` as
+/// [PinnedClient] does, plus [preferHttp3] and [onFallback]. `reportOnly`,
+/// `pinOnly`, `extraRootCertificates` and `connectionTimeout` are not
+/// available: Cronet enforces the pins inside its own TLS stack.
 ///
 /// * Android: a `CronetEngine` built with every pin, HTTP/2 on, and the
 ///   local trust anchor bypass **off** (a user-installed CA, such as an

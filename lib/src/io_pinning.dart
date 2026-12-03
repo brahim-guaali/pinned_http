@@ -51,13 +51,6 @@ class IoPinnedClient extends http.BaseClient {
   }) : _onPinCheck = onPinCheck,
        _onProtocol = onProtocol,
        _reportOnly = reportOnly {
-    if (pinOnly && (reportOnly || _pins.expires != null)) {
-      throw ArgumentError(
-        'pinOnly cannot be combined with reportOnly or expires: without '
-        'normal validation, a pin that is not enforced accepts any '
-        'certificate',
-      );
-    }
     final roots = extraRootCertificates ?? const [];
     SecurityContext trust() {
       if (roots.isEmpty) return SecurityContext.defaultContext;

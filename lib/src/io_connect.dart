@@ -72,17 +72,15 @@ Future<SecureSocket> connectVerified(
   Duration tunnelTimeout = defaultTunnelTimeout,
   bool skipValidation = false,
 }) async {
-  // Called by BoringSSL once per verification error. Normally the connection
-  // fails (false) and this only lets the caller see the certificate; with
-  // [skipValidation] the handshake goes on and [verify] alone decides.
-  var reported = false;
-  bool untrusted(X509Certificate leaf) {
-    if (skipValidation) return true;
-    if (!reported) {
-      reported = true;
-      onUntrusted?.call(leaf);
-    }
-    return false;
+  // Called by BoringSSL on a verification error, with the certificate where
+  // validation failed, which may be an intermediate rather than the leaf.
+  // The handshake is let through so the leaf can be read; without
+  // [skipValidation] the connection is then destroyed before anything is
+  // written to it, and [onUntrusted] gets the real leaf.
+  var untrustedSeen = false;
+  bool untrusted(X509Certificate _) {
+    untrustedSeen = true;
+    return true;
   }
 
   Object? lastError;
@@ -118,9 +116,29 @@ Future<SecureSocket> connectVerified(
       context: context,
       onBadCertificate: untrusted,
     );
+    if (untrustedSeen && !skipValidation) {
+      _rejectUntrusted(secure, host, onUntrusted);
+    }
     return _verified(secure, verify);
   }
   Error.throwWithStackTrace(lastError!, lastTrace!);
+}
+
+/// Destroys [socket], whose chain failed normal validation, after passing
+/// its leaf to [onUntrusted], and throws a [HandshakeException] as a failed
+/// handshake would.
+Never _rejectUntrusted(
+  SecureSocket socket,
+  String host,
+  void Function(X509Certificate leaf)? onUntrusted,
+) {
+  final leaf = socket.peerCertificate;
+  socket.destroy();
+  if (leaf != null) onUntrusted?.call(leaf);
+  throw HandshakeException(
+    'CERTIFICATE_VERIFY_FAILED: the certificate of $host failed normal '
+    'validation (trust store, host name or dates)',
+  );
 }
 
 SecureSocket _verified(

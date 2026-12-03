@@ -1,0 +1,16 @@
+SELFTEST platform android default stack dart:io
+SELFTEST OK   1a unpinned via mitm (reverse): expected PASS, got PASS 200
+SELFTEST UNTRUSTED localhost matched=false leaf=false pins=[sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+SELFTEST OK   1b pinned via mitm (reverse): expected BLOCKED, got BLOCKED by validation HandshakeException: CERTIFICATE_VERIFY_FAILED: the certificate of localhost failed normal validation (trust store, host name or dates)
+SELFTEST OK   1c unpinned via mitm (proxy): expected PASS, got PASS 200
+SELFTEST UNTRUSTED httpbin.org matched=false leaf=false pins=[sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+SELFTEST OK   1d pinned via mitm (proxy): expected BLOCKED, got BLOCKED by validation HandshakeException: CERTIFICATE_VERIFY_FAILED: the certificate of httpbin.org failed normal validation (trust store, host name or dates)
+SELFTEST UNTRUSTED httpbin.org matched=true leaf=true pins=[sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+SELFTEST FAIL 2a pinned direct, current pin: expected PASS, got BLOCKED by validation HandshakeException: CERTIFICATE_VERIFY_FAILED: the certificate of httpbin.org failed normal validation (trust store, host name or dates)
+SELFTEST UNTRUSTED httpbin.org matched=true leaf=true pins=[sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+SELFTEST FAIL 2b pinned direct, only backup slot matches: expected PASS, got BLOCKED by validation HandshakeException: CERTIFICATE_VERIFY_FAILED: the certificate of httpbin.org failed normal validation (trust store, host name or dates)
+SELFTEST UNTRUSTED httpbin.org matched=false leaf=true pins=[sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+SELFTEST OK   2c pinned direct, no pin matches: expected BLOCKED, got BLOCKED by validation HandshakeException: CERTIFICATE_VERIFY_FAILED: the certificate of httpbin.org failed normal validation (trust store, host name or dates)
+SELFTEST UNTRUSTED httpbin.org matched=false leaf=true pins=[sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+SELFTEST OK   2d intermediate pin only: expected BLOCKED, got BLOCKED by validation HandshakeException: CERTIFICATE_VERIFY_FAILED: the certificate of httpbin.org failed normal validation (trust store, host name or dates)
+SELFTEST UNTRUSTED httpbin.org matched=true leaf=true pins=[sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]

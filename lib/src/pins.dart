@@ -197,7 +197,8 @@ class PinCheck {
   final bool matched;
 
   /// Whether the pins had expired (`PinnedClient.expires`): the check was
-  /// only reported, a mismatch did not block the request.
+  /// only reported, a mismatch did not block the request. A chain that
+  /// failed normal validation (`trusted` false) is still blocked.
   final bool expired;
 
   /// Whether the chain passed normal validation (trust store, host name,

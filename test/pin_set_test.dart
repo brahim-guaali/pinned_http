@@ -146,6 +146,24 @@ void main() {
     c.close();
   });
 
+  test('pinOnly with reportOnly or expires is refused on every stack', () {
+    // Without forceDartIo: on macOS this is the URLSession stack, which
+    // ignores pinOnly, and must still refuse the combination.
+    for (final reportOnly in [true, false]) {
+      expect(
+        () => PinnedClient(
+          pins: {
+            'api.example.com': [a, b],
+          },
+          pinOnly: true,
+          reportOnly: reportOnly,
+          expires: reportOnly ? null : DateTime.utc(2030),
+        ),
+        throwsArgumentError,
+      );
+    }
+  });
+
   test('pinOnly with reportOnly is refused', () {
     expect(
       () => PinnedClient(

@@ -1,10 +1,35 @@
 ## 0.3.0
 
-**Breaking (dart:io path):** normal certificate validation runs before the
-pin. A pinned server whose certificate the system does not trust (self-signed,
-a private CA, an old Android missing a root) fails with a `HandshakeException`
-until you pass `extraRootCertificates`, or `pinOnly: true` for the earlier
-pin-instead-of-validation behaviour.
+**Breaking.** Migrating from 0.2:
+
+1. **dart:io path (Android, Linux, Windows): normal certificate validation
+   runs before the pin**: the system's trust store, the host name and the
+   dates. A pinned server that fails it now fails with a
+   `HandshakeException`: a self-signed or private-CA certificate, a URL by
+   IP address or by a name the certificate does not cover, an old Android
+   missing a root (Android 7.0 lacks ISRG Root X1, which Let's Encrypt
+   chains to). Pass the root in `extraRootCertificates`, or set
+   `pinOnly: true` to keep checking the key instead of validating.
+2. **`reportOnly` does not soften step 1**: it lets pin mismatches through,
+   never validation failures. To roll 0.3 out safely, ship it to a small
+   group first and watch `onPinCheck` for reports with `trusted: false`.
+3. **`onPinCheck` also fires for failed handshakes**, with `trusted: false`
+   (and `matched` true when the key was right). Code that counted every
+   report as a completed connection should check `trusted`.
+4. **`preferHttp3` is removed from `PinnedClient`** (it had no effect on
+   `URLSession` or dart:io); delete the argument. The Cronet add-on keeps
+   its own.
+
+```dart
+// A server with a private CA, 0.3:
+final client = PinnedClient(
+  pins: {'api.internal.example': [current, backup]},
+  extraRootCertificates: [privateRootPem],
+  onPinCheck: (c) {
+    if (!c.trusted) log('validation failed for ${c.host}');
+  },
+);
+```
 
 * dart:io path: normal certificate validation (the system's trust store, the
   host name, the dates) runs first, then the leaf key must match a pin,
@@ -22,8 +47,6 @@ pin-instead-of-validation behaviour.
 * `PinCheck.matched` is about the key: with `pinOnly`, a pinned key on a
   certificate outside its dates reports `matched: true` and fails with a
   `HandshakeException`.
-* Removed `preferHttp3` from `PinnedClient`: it had no effect on `URLSession`
-  or dart:io. The Cronet add-on keeps its own.
 * In debug builds, a pinned host whose key matches but whose certificate
   fails normal validation logs a hint to use `pinOnly` or
   `extraRootCertificates`.
@@ -31,8 +54,11 @@ pin-instead-of-validation behaviour.
   dates only), for servers without a publicly trusted certificate. Checked
   on the same path as the default (once per connection, proxies through the
   package's tunnel), so each failed request gets its own error.
-* `connectionTimeout` (dart:io path): how long opening a connection may take,
-  TCP, proxy tunnel and TLS handshake together.
+* `connectionTimeout` (dart:io path): how long opening a connection may take;
+  for pinned hosts TCP, proxy tunnel and TLS handshake together, for
+  unpinned hosts `HttpClient.connectionTimeout`.
+* `pinOnly` with `reportOnly` or `expires` throws an `ArgumentError` on every
+  platform.
 * `extraRootCertificates`: PEM roots trusted on the dart:io path in addition
   to the system's, for a private CA.
 * `expires` (`PinnedClient`, `PinSet`): when the pins stop being enforced.
@@ -42,7 +68,9 @@ pin-instead-of-validation behaviour.
 * `reportOnly`: run and report every check, let mismatches through. Not with
   `pinOnly`.
 * `PinCheck.trusted`: `false` when a pinned host's chain failed normal
-  validation, reported on both paths.
+  validation, reported on both paths with the leaf's key (on dart:io the
+  handshake is completed, the leaf read, and the connection closed before
+  anything is written).
 * README: when not to pin, and when Android's Network Security Config or
   iOS `NSPinnedDomains` is enough, with the emulator and simulator tests
   (`tool/native_config.sh`).

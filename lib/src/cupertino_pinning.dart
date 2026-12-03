@@ -123,6 +123,8 @@ class _CupertinoPinnedClient extends http.BaseClient {
       }
     }
     final matched = presented.any(hostPins.contains);
+    // Read once, so the report and the decision agree.
+    final expired = _pins.expired;
     reportPinCheck(
       _onPinCheck,
       PinCheck(
@@ -132,14 +134,14 @@ class _CupertinoPinnedClient extends http.BaseClient {
         presentedPins: List.unmodifiable(presented),
         stack: PinStack.urlSession,
         trusted: trusted,
-        expired: _pins.expired,
+        expired: expired,
       ),
     );
     if (!trusted) {
       // Let the system reject it with its usual error.
       return (performDefault, null);
     }
-    if (!matched && !_reportOnly && !_pins.expired) {
+    if (!matched && !_reportOnly && !expired) {
       // Throwing cancels the challenge and fails the request with this
       // error (cupertino_http >= 3.2.0).
       throw PinMismatchException(

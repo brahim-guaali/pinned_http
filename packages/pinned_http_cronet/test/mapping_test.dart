@@ -34,6 +34,17 @@ void main() {
       expect(out.single.expirationDate.year, 2036);
     });
 
+    test('a given expires becomes the Cronet expiration date', () {
+      final at = DateTime.utc(2027, 6, 1);
+      final out = cronetPublicKeyPins(
+        PinSet({
+          'api.example.com': [a, b],
+        }, expires: at),
+        now: now,
+      );
+      expect(out.single.expirationDate, at);
+    });
+
     test('wildcard becomes the apex with subdomains', () {
       final out = cronetPublicKeyPins(
         PinSet({
