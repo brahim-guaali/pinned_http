@@ -19,3 +19,4 @@ packages/
 example/lib/selftest.dart
 example/pubspec_overrides.yaml
 example/lib/native_config_probe.dart
+example/lib/cronet_pins_probe.dart

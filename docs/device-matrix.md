@@ -24,6 +24,7 @@ Run on 2026-12-02 with `tool/selftest.sh`, one emulator or simulator at a time, 
 
 | Device | Stack | Attacker's CA | Result |
 |---|---|---|---|
+| iPhone 18 Pro, iOS 27.0 (simulator), 0.3.0 | URLSession | simulator keychain root | 6 / 6 ([raw](device-matrix/ios-27-iphone18pro-0.3.0.txt)) |
 | iPhone 18 Pro, iOS 27.0 (simulator) | URLSession | simulator keychain root | 6 / 6 |
 | iPad Pro 11" (M5), iOS 27.0 | URLSession | simulator keychain root | 6 / 6 |
 | iPhone 17 Pro, iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
@@ -62,6 +63,18 @@ The platform config pins Cronet with no package, and does not reach `dart:io`, w
 | same app, a host that is not pinned | 200 | 200 |
 
 On iOS the platform config pins both stacks: `dart:io` there evaluates the chain with the system's trust evaluation, which applies `NSPinnedDomains`. So an iOS app with pins fixed at build time is covered by `Info.plist` alone.
+
+**`cronet_http` with `CronetEngine.build(publicKeyPins:)`** ([dart-lang/http#2143](https://github.com/dart-lang/http/pull/2143), no `pinned_http` code, `tool/cronet_pins_probe.sh`, [raw](device-matrix/android-33-cronet-public-key-pins.txt)). Rooted Android 13, `www.google.com`:
+
+| Case | Result |
+|---|---|
+| Right pin, listed first or as the backup | 204 |
+| No pin matches | blocked (`ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN`, -150) |
+| Parent host pinned with wrong keys, `includeSubdomains: true` / `false` | blocked / 204 |
+| Wrong pins, expiration date passed | 204 (pins not enforced) |
+| Intermediate CA pin only | 204 (whole chain checked) |
+| Through mitmproxy (system CA), no pins | 204, intercepted |
+| Through mitmproxy, real pins, bypass for local trust anchors `false` / default | blocked / blocked (a system-store CA is not a local trust anchor) |
 
 ## Not covered
 

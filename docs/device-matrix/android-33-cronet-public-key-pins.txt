@@ -1,0 +1,20 @@
+# tool/cronet_pins_probe.sh on Android 13 (API 33, Google APIs, rooted,
+# mitmproxy CA in the SYSTEM store), 2026-12-03. Plain CronetEngine.build(
+# publicKeyPins:) from the dart-lang/http#2143 branch (e31a1d1); no
+# pinned_http pinning code. Host www.google.com; leaf pin read on the device
+# with dart:io; intermediate pin from `dart run pinned_http:pins`.
+
+$ tool/cronet_pins_probe.sh direct
+PROBE D0 no pins: PASS 204
+PROBE D1 right pin first: PASS 204
+PROBE D2 right pin as backup: PASS 204
+PROBE D3 no pin matches: BLOCKED net::ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN (-150)
+PROBE D4 parent pinned, includeSubdomains: true: BLOCKED net::ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN (-150)
+PROBE D5 parent pinned, includeSubdomains: false: PASS 204
+PROBE D6 wrong pins, expired: PASS 204
+PROBE D7 intermediate pin only: PASS 204
+
+$ tool/cronet_pins_probe.sh mitm      # emulator global proxy -> mitmdump regular@8080
+PROBE M0 no pins (intercepted?): PASS 204
+PROBE M1 real pins, bypass false: BLOCKED net::ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN (-150)
+PROBE M2 real pins, bypass default: BLOCKED net::ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN (-150)
