@@ -38,7 +38,13 @@ void main() {
     expect(c.stack, PinStack.urlSession);
     await expectLater(
       c.get(Uri.parse('https://localhost:${server.port}/')),
-      throwsA(isA<http.ClientException>()),
+      throwsA(
+        isA<http.ClientException>().having(
+          (e) => e.message,
+          'message',
+          contains('failed normal validation'),
+        ),
+      ),
     );
     expect(checks, isNotEmpty);
     expect(checks.first.trusted, isFalse);

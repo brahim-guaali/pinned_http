@@ -1,0 +1,26 @@
+# tool/native_config.sh on Android 13 (api33_google, rooted), mitmproxy CA in the system store, plain clients, no pinned_http. 2026-12-03T12:10Z
+## variant: none proxy
+PROBE variant none-proxy url https://httpbin.org/get
+PROBE dart:io IOClient: PASS 200
+PROBE cronet_http: PASS 200
+## variant: pinned proxy
+PROBE variant pinned-proxy url https://httpbin.org/get
+PROBE dart:io IOClient: PASS 200
+PROBE cronet_http: BLOCKED NetworkException NetworkClientException: Exception in CronetUrlRequest: net::ERR_CERT_AUTHORITY_INVALID, ErrorCode=11, InternalErrorCode=-202, Retryable=false, uri=https://httpbin.org/get, errorCode=11, cronetInternalErrorCode=-202, immediatelyRetryable=false
+## variant: pinned direct
+PROBE variant pinned-direct url https://httpbin.org/get
+PROBE dart:io IOClient: PASS 200
+PROBE cronet_http: PASS 200
+## mitmproxy log for this run (requests it decrypted)
+[16:10:18.203][127.0.0.1:55339] server connect httpbin.org:443 (54.172.45.38:443)
+127.0.0.1:55339: GET https://httpbin.org/get
+[16:10:19.166][127.0.0.1:55339] server disconnect httpbin.org:443 (54.172.45.38:443)
+[16:10:19.610][127.0.0.1:55342] server connect httpbin.org:443 (54.172.45.38:443)
+127.0.0.1:55342: GET https://httpbin.org/get HTTP/2.0
+[16:10:20.409][127.0.0.1:55342] server disconnect httpbin.org:443 (54.172.45.38:443)
+[16:10:52.280][127.0.0.1:55415] server connect httpbin.org:443 (54.172.45.38:443)
+127.0.0.1:55415: GET https://httpbin.org/get
+[16:10:53.355][127.0.0.1:55415] server disconnect httpbin.org:443 (54.172.45.38:443)
+[16:10:53.856][127.0.0.1:55417] server connect httpbin.org:443 (54.172.45.38:443)
+[16:10:54.453][127.0.0.1:55417] Client TLS handshake failed. The client does not trust the proxy's certificate for httpb
+[16:10:54.454][127.0.0.1:55417] server disconnect httpbin.org:443 (54.172.45.38:443)

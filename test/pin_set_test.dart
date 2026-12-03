@@ -177,4 +177,31 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('other spellings of a pinned IPv4 address are pinned too', () {
+    final set = PinSet({
+      '127.0.0.1': [a, b],
+    });
+    for (final h in [
+      '127.0.0.1',
+      '127.1',
+      '0x7f000001',
+      '0x7f.0.0.1',
+      '0177.0.0.1',
+      '127.000.000.001',
+      '2130706433',
+      '127.0.0.1.',
+    ]) {
+      expect(set.isPinned(h), isTrue, reason: h);
+    }
+    expect(set.isPinned('127.0.0.2'), isFalse);
+    expect(set.isPinned('1.2.3.4.5'), isFalse);
+    // Pinning a spelled-out form pins the address.
+    expect(
+      PinSet({
+        '127.1': [a, b],
+      }).isPinned('127.0.0.1'),
+      isTrue,
+    );
+  });
 }

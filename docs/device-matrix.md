@@ -25,20 +25,20 @@ Run on 2026-12-02 with `tool/selftest.sh`, one emulator or simulator at a time, 
 | Device | Stack | Attacker's CA | Result |
 |---|---|---|---|
 | iPhone 18 Pro, iOS 27.0 (simulator), 0.3.0 | URLSession | simulator keychain root | 6 / 6 ([raw](device-matrix/ios-27-iphone18pro-0.3.0.txt)) |
-| iPhone 18 Pro, iOS 27.0 (simulator) | URLSession | simulator keychain root | 6 / 6 |
-| iPad Pro 11" (M5), iOS 27.0 | URLSession | simulator keychain root | 6 / 6 |
-| iPhone 17 Pro, iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
-| iPad Pro 11" (M5), iOS 26.0 | URLSession | simulator keychain root | 6 / 6 |
+| iPhone 18 Pro, iOS 27.0 (simulator) | URLSession | simulator keychain root | 6 / 6 ([raw](device-matrix/ios-27-iphone18pro.txt)) |
+| iPad Pro 11" (M5), iOS 27.0 | URLSession | simulator keychain root | 6 / 6 ([raw](device-matrix/ios-27-ipadpro11.txt)) |
+| iPhone 17 Pro, iOS 26.0 | URLSession | simulator keychain root | 6 / 6 ([raw](device-matrix/ios-26-iphone17pro.txt)) |
+| iPad Pro 11" (M5), iOS 26.0 | URLSession | simulator keychain root | 6 / 6 ([raw](device-matrix/ios-26-ipadpro11.txt)) |
 | Android 16 (API 36), Google Play, 0.3.0 | dart:io (*default*) + Cronet (Play Services) | user CA: dart:io blocks it on normal validation, Cronet via `debug-overrides` | 16 / 16, h3 pinned ([raw](device-matrix/android-36-play-0.3.0-default.txt)) |
 | Android 7.0 (API 24), no Google Play, 0.3.0 | dart:io (*default*) | added to the unpinned client | 6 / 8: the right pin fails normal validation, the system store lacks ISRG Root X1 ([raw](device-matrix/android-24-aosp-0.3.0-default.txt)); each failure is reported with `trusted: false` and the leaf's key, `matched: true` for the right pin ([raw](device-matrix/android-24-aosp-0.3.0-untrusted-leaf.txt)) |
 | Android 7.0 (API 24), no Google Play, 0.3.0, ISRG Root X1 in `extraRootCertificates` | dart:io (*default*) | added to the unpinned client | 8 / 8 ([raw](device-matrix/android-24-aosp-0.3.0-isrg-root.txt)) |
-| Android 16 (API 36), Google Play | dart:io (`pinOnly`) + Cronet (Play Services) | dart:io: added to the unpinned client; Cronet: user CA via `debug-overrides` | 16 / 16, h3 pinned |
-| Android 16 (API 36), no Google Play (as on Huawei) | dart:io (`pinOnly`); Cronet unavailable | added to the unpinned client | 8 / 8 |
-| Android 16 (API 36), no Google Play, Cronet bundled (`cronetHttpNoPlay=true`) | Cronet | user CA via `debug-overrides` | 16 / 16, h3 pinned (`h3, h3, h3`) |
+| Android 16 (API 36), Google Play | dart:io (`pinOnly`) + Cronet (Play Services) | dart:io: added to the unpinned client; Cronet: user CA via `debug-overrides` | 16 / 16, h3 pinned ([raw](device-matrix/android-36-play.txt)) |
+| Android 16 (API 36), no Google Play (as on Huawei) | dart:io (`pinOnly`); Cronet unavailable | added to the unpinned client | 8 / 8 ([raw](device-matrix/android-36-aosp.txt)) |
+| Android 16 (API 36), no Google Play, Cronet bundled (`cronetHttpNoPlay=true`) | Cronet | user CA via `debug-overrides` | 16 / 16, h3 pinned (`h3, h3, h3`) ([raw](device-matrix/android-36-aosp-bundled-cronet.txt)) |
 | Android 13 (API 33), Google APIs, rooted | dart:io (*default*) + Cronet | **system** CA | 16 / 16 ([raw](device-matrix/android-33-google-system-ca-default.txt)) |
-| Android 13 (API 33), Google APIs, rooted | dart:io (`pinOnly`) + Cronet | **system** CA | 16 / 16 |
-| Android 7.0 (API 24), no Google Play | dart:io (`pinOnly`) | added to the unpinned client | 8 / 8 |
-| Android 7.0 (API 24), Cronet bundled | Cronet | none | see below |
+| Android 13 (API 33), Google APIs, rooted | dart:io (`pinOnly`) + Cronet | **system** CA | 16 / 16 ([raw](device-matrix/android-33-google-system-ca.txt)) |
+| Android 7.0 (API 24), no Google Play | dart:io (`pinOnly`) | added to the unpinned client | 8 / 8 ([raw](device-matrix/android-24-aosp.txt)) |
+| Android 7.0 (API 24), Cronet bundled | Cronet | none | see below ([raw](device-matrix/android-24-aosp-bundled-cronet.txt)) |
 
 ### Android 7.0 with Cronet bundled
 
@@ -48,7 +48,7 @@ Cronet checks the OS trust store before the pins. Android 7.0 does not ship ISRG
 
 `tool/native_config.sh` builds plain clients, no `pinned_http`, with the platform's own pin config.
 
-**Android, Network Security Config `<pin-set>`.** Rooted Android 13 image, mitmproxy as a system CA:
+**Android, Network Security Config `<pin-set>`.** Rooted Android 13 image, mitmproxy as a system CA ([raw](device-matrix/android-33-google-system-ca-native-config.txt), with mitmproxy's log of what it decrypted):
 
 | Network Security Config | `dart:io` through mitmproxy | `cronet_http` through mitmproxy | Both, direct |
 |---|---|---|---|

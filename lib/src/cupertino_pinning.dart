@@ -138,8 +138,14 @@ class _CupertinoPinnedClient extends http.BaseClient {
       ),
     );
     if (!trusted) {
-      // Let the system reject it with its usual error.
-      return (performDefault, null);
+      // Fail it here rather than hand it back to the system, so an App
+      // Transport Security exception in the app cannot let it through.
+      // Throwing cancels the challenge (cupertino_http >= 3.2.0).
+      throw http.ClientException(
+        'The certificate of ${space.host} failed normal validation '
+        '(trust store, host name or dates)',
+        task.currentRequest?.url,
+      );
     }
     if (!matched && !_reportOnly && !expired) {
       // Throwing cancels the challenge and fails the request with this

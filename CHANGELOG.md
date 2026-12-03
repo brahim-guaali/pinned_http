@@ -31,6 +31,11 @@ final client = PinnedClient(
 );
 ```
 
+* iOS and macOS: a pinned host whose chain fails normal validation is
+  failed by the package itself (`http.ClientException`), not handed back to
+  the system, so an App Transport Security exception cannot let it through.
+* A pinned IPv4 address matches however it is written (`127.1`,
+  `0x7f000001`, `0177.0.0.1`), so another spelling cannot reach it unpinned.
 * dart:io path: normal certificate validation (the system's trust store, the
   host name, the dates) runs first, then the leaf key must match a pin,
   checked on the same socket before the request is written. Proxies from

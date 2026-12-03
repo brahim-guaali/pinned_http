@@ -28,13 +28,15 @@ If you must pin, look at what your app actually sends requests with:
 | `cupertino_http`, and `dart:io` on iOS | [`NSPinnedDomains`](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains) in `Info.plist` | No, if the pins can be fixed at build time. Tested: it blocked both `cupertino_http` and a plain `dart:io` `IOClient` ([see below](#tested-what-the-platform-configs-cover)). |
 | **`dart:io`**: `package:http`'s default `IOClient`, dio's default adapter, on Android, Linux and Windows | **None.** Network Security Config does not reach `dart:io` ([flutter#96722](https://github.com/flutter/flutter/issues/96722); tested below), and there is no SPKI pinning in `SecurityContext` ([dart-lang/sdk#35981](https://github.com/dart-lang/sdk/issues/35981), open since 2019) | **Yes**, or move the app's requests to `cronet_http` with a `<pin-set>`. This is the gap `pinned_http` fills: pinning while staying on `dart:io`. |
 
-dio is not covered yet: it sends through its own adapters, not an `http.Client` ([cfug/dio#2418](https://github.com/cfug/dio/issues/2418) tracks pinning there).
+dio is not covered: it sends through its own adapters, not an `http.Client`. dio's own `validateCertificate` runs after the request has been sent ([cfug/dio#2418](https://github.com/cfug/dio/issues/2418)). `native_dio_adapter` routes dio through `cronet_http` and `cupertino_http`, so the platform configs above apply to it.
+
+If you control the server's certificate authority, there is one more option without any package: a `SecurityContext(withTrustedRoots: false)` that trusts only your own CA's root. dart:io then still checks the chain, the host name and the dates, and no public CA can stand in. It pins the CA rather than the server's key.
 
 `pinned_http` also helps when you want **one pin list in Dart for every platform**, reports of every check (`onPinCheck`), or pins you can change at run time (build a new `PinnedClient` from a config you fetch), which the XML and `Info.plist` configs can't do.
 
 ### Tested: what the platform configs cover
 
-On an Android 13 emulator with mitmproxy's CA installed as a **system** CA (the case a user-installed CA can't reach: Android 7+ ignores user CAs unless the app opts in), plain clients, no `pinned_http`, `tool/native_config.sh`:
+On an Android 13 emulator with mitmproxy's CA installed as a **system** CA (the case a user-installed CA can't reach: Android 7+ ignores user CAs unless the app opts in), plain clients, no `pinned_http`, `tool/native_config.sh` ([raw output](docs/device-matrix/android-33-google-system-ca-native-config.txt), with mitmproxy's own log):
 
 | Network Security Config | `dart:io` `IOClient` through mitmproxy | `cronet_http` through mitmproxy | Both, direct |
 |---|---|---|---|
@@ -76,7 +78,7 @@ ca 1  sha256/s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=
       C=US, O=Let's Encrypt, CN=YE2
 ```
 
-Use the `leaf` line. Better still, compute it from your own key file (see [Getting pins safely](#getting-pins-safely)).
+Use the `leaf` line. The `ca` lines are for reference only: the dart:io path checks the leaf, so a CA pin fails there. Better still, compute it from your own key file (see [Getting pins safely](#getting-pins-safely)).
 
 **2. Make a backup key and get its pin.** Keep `backup.key` offline, somewhere safe.
 
@@ -102,11 +104,11 @@ final response = await client.get(Uri.parse('https://api.example.com/me'));
 
 `PinnedClient` is an `http.Client`, so it works wherever you already pass one, including packages that accept a client.
 
-Keys of the map are **host names only**: no scheme, no port. `*.example.com` covers one level of subdomains (`a.example.com`) but not `example.com` itself; list both if you need both. Internationalized names go in punycode (`xn--…`).
+Keys of the map are **host names only**: no scheme, no port. `*.example.com` covers exactly one level of subdomains (`a.example.com`): not `example.com` itself and not `a.b.example.com`, which get normal validation only. List each level you need. This is narrower than Android's `includeSubdomains` and iOS's `NSIncludesSubdomains`, which cover every level; the Cronet add-on maps a wildcard to Cronet's every-level form. IPv4 addresses are matched whatever way they are written (`127.1` is `127.0.0.1`). Internationalized names go in punycode (`xn--…`).
 
 ## Why
 
-A TLS connection is trusted when its certificate chains to any of the roughly 150 certificate authorities the device trusts. Pinning narrows "any trusted CA" down to "these keys", against a CA that issues a certificate for your domain by mistake or under pressure, and against an extra CA put in the system store (a managed device, a rooted test phone, malware with root). On iOS, a CA profile the user installs and trusts counts as a system CA too.
+A TLS connection is trusted when its certificate chains to any certificate authority the device trusts. Pinning narrows "any trusted CA" down to "these keys", against a CA that issues a certificate for your domain by mistake or under pressure, and against an extra CA put in the system store (a managed device, a rooted test phone, malware with root). On iOS, a CA profile the user installs and trusts counts as a system CA too.
 
 Pinning in Flutter has had three common weaknesses:
 
@@ -222,7 +224,7 @@ try {
 }
 ```
 
-`PinMismatchException` is an `http.ClientException`, so existing `catch` blocks keep working. `presentedPins` holds the checked keys: the whole chain on iOS and macOS, the leaf on dart:io.
+`PinMismatchException` is an `http.ClientException`, so existing `catch` blocks keep working for pin mismatches. A pinned host whose certificate fails normal validation fails as it would without pinning: a `HandshakeException` on dart:io, an `http.ClientException` on iOS and macOS. `presentedPins` holds the checked keys: the whole chain on iOS and macOS, the leaf on dart:io.
 
 To log every check (for metrics, or to compare pins before you rely on them):
 

@@ -131,7 +131,41 @@ class PinSet {
 String _normalizeHost(String host) {
   var h = host.trim().toLowerCase();
   if (h.endsWith('.')) h = h.substring(0, h.length - 1);
-  return h;
+  return _canonicalIPv4(h) ?? h;
+}
+
+final _ipv4Part = RegExp(r'^(0x[0-9a-f]*|[0-9]+)$');
+
+/// [host] as a dotted-quad IPv4 address when it is one written another way
+/// that resolvers accept (`127.1`, `0x7f000001`, `0177.0.0.1`,
+/// `127.000.000.001`), so a pinned address cannot be reached unpinned by
+/// spelling it differently. `null` when [host] is not such an address.
+String? _canonicalIPv4(String host) {
+  final parts = host.split('.');
+  if (parts.length > 4 || !parts.every(_ipv4Part.hasMatch)) return null;
+  final values = <int>[];
+  for (final p in parts) {
+    final int? v;
+    if (p.startsWith('0x')) {
+      v = p.length == 2 ? 0 : int.tryParse(p.substring(2), radix: 16);
+    } else if (p.length > 1 && p.startsWith('0')) {
+      v = int.tryParse(p, radix: 8) ?? int.tryParse(p);
+    } else {
+      v = int.tryParse(p);
+    }
+    if (v == null) return null;
+    values.add(v);
+  }
+  // The last part fills the remaining bytes, as in inet_aton.
+  final last = values.removeLast();
+  if (values.any((v) => v > 255)) return null;
+  final restBytes = 4 - values.length;
+  if (last >= (1 << (8 * restBytes))) return null;
+  final bytes = [...values];
+  for (var i = restBytes - 1; i >= 0; i--) {
+    bytes.add((last >> (8 * i)) & 0xff);
+  }
+  return bytes.join('.');
 }
 
 /// Thrown when a pinned host presents no certificate whose public key
