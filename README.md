@@ -280,7 +280,7 @@ Use Android's own Network Security Config `<pin-set>` with `cronet_http` or `ok_
 
 **What happens behind a corporate proxy that inspects TLS?** Requests to pinned hosts fail with `PinMismatchException`. That is pinning doing its job; tell those users why.
 
-**How do I test it?** Run [`example/`](example) with mitmproxy: the unpinned client is intercepted, `PinnedClient` is blocked. `tool/selftest.sh` runs the full check on a simulator or emulator.
+**How do I test it?** Run [`example/`](example) with mitmproxy: the unpinned client is intercepted, `PinnedClient` is blocked. `tool/selftest.sh` runs the full check on a simulator, an emulator or a phone (`PROXY_ADDR` for a phone over `adb reverse`). Results from a Pixel 7 Pro (Android 17), a Galaxy S10+ (Android 11) and an iPhone 14 Pro Max are in the [device matrix](docs/device-matrix.md#physical-devices).
 
 ## Limits and roadmap
 

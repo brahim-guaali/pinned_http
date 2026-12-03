@@ -44,6 +44,18 @@ Run on 2026-12-02 with `tool/selftest.sh`, one emulator or simulator at a time, 
 
 Cronet checks the OS trust store before the pins. Android 7.0 does not ship ISRG Root X1, which `httpbin.org` chains to, so every Cronet request to it fails with `ERR_CERT_AUTHORITY_INVALID` even with the right pin (the wrong pin is still refused). The default dart:io path validates against the same system store, so it needs that root too: pass it as `extraRootCertificates`. The `pinOnly` run passed all cases there because it consults no root. QUIC also did not come up on that emulator (`h2, h2, h2` to the h3 host).
 
+### Physical devices
+
+0.3.0, default settings, `tool/selftest.sh` (Android over USB with `PROXY_ADDR=127.0.0.1:8080` and `adb reverse`; iPhone from a release build, results read from the app's `tmp/selftest.txt`). The phones' own stores were left as they are: mitmproxy's CA was not installed on them.
+
+| Device | Stack | Attack cases (1a–1d) | Direct cases (2a–2d) | Checks per connection (3) | Cronet (C2–C3) |
+|---|---|---|---|---|---|
+| Google Pixel 7 Pro, Android 17 (API 37), Google Play | dart:io (*default*) and Cronet | unpinned client intercepted, pinned client blocked (by validation) | 4 / 4 | 3 for 3 new connections | 6 / 6, h3 pinned ([raw](device-matrix/android-37-pixel7pro-physical.txt)) |
+| Samsung Galaxy S10+, Android 11 (API 30), Google Play | dart:io (*default*) and Cronet | unpinned client intercepted, pinned client blocked (by validation) | 4 / 4 | 3 for 3 new connections | 6 / 6, h3 pinned ([raw](device-matrix/android-30-samsung-s10plus-physical.txt)) |
+| iPhone 14 Pro Max, iOS 27.2.1 | URLSession | not run (needs mitmproxy's profile trusted on the phone) | 4 / 4 | 1 for 3 new connections (URLSession checks once per session) | — ([raw](device-matrix/ios-iphone14promax-physical.txt)) |
+
+On both Android phones, Cronet's two proxy cases (C1a/C1b) fail on normal validation before the pins, because the phone does not trust mitmproxy's CA; the emulator rows above cover them with the CA trusted.
+
 ## Platform pin configs, no package
 
 `tool/native_config.sh` builds plain clients, no `pinned_http`, with the platform's own pin config.
@@ -81,7 +93,7 @@ On iOS the platform config pins both stacks: `dart:io` there evaluates the chain
 
 ## Not covered
 
-- Real devices (all runs are emulators and simulators).
+- The attack cases on a physical iPhone, and on physical Android phones with a trusted proxy CA.
 - HarmonyOS NEXT (not Android; Flutter support there is a separate port).
 - Flutter web (`PinnedClient` throws: browsers give no access to certificates).
 

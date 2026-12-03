@@ -525,8 +525,8 @@ section { position: relative; }
   </figure>
   <div class="results__grid">
     <div data-in>
-      <h3 class="results__sub">What happened on emulators and simulators</h3>
-      <p class="setup">Setup: mitmproxy 12 on a Mac. iOS 27 simulator with the mitmproxy CA added as a trusted root. Rooted Android 13 emulator with the mitmproxy CA installed as a system CA, so the proxy passes normal validation and only the pin stands in its way. Every request carried <code>Authorization: Bearer demo-token-123</code>. For the pinned clients mitmproxy logged "Client TLS handshake failed".</p>
+      <h3 class="results__sub">What happened on emulators, simulators and phones</h3>
+      <p class="setup">Setup: mitmproxy 12 on a Mac. iOS 27 simulator with the mitmproxy CA added as a trusted root. Rooted Android 13 emulator with the mitmproxy CA installed as a system CA, so the proxy passes normal validation and only the pin stands in its way. Every request carried <code>Authorization: Bearer demo-token-123</code>. For the pinned clients mitmproxy logged "Client TLS handshake failed". On three phones (Pixel 7 Pro on Android 17, Galaxy S10+ on Android 11, iPhone 14 Pro Max on iOS 27), the pin cases gave the same results; raw logs are in the <a href="https://github.com/brahim-guaali/pinned_http/blob/main/docs/device-matrix.md#physical-devices">device matrix</a>.</p>
     </div>
     <div>
       <table class="rt rows">

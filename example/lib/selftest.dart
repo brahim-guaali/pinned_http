@@ -39,6 +39,12 @@ final _lines = <String>[];
 void _log(String s) {
   _lines.add(s);
   debugPrint('SELFTEST $s');
+  // Release builds on a physical iPhone print nowhere a Mac can read, so
+  // the lines also go to a file in the app's tmp folder
+  // (`xcrun devicectl device copy from ... --source tmp/selftest.txt`).
+  File(
+    '${Directory.systemTemp.path}/selftest.txt',
+  ).writeAsStringSync('${_lines.join('\n')}\n');
 }
 
 http.Client _plain({String? proxy}) {

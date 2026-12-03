@@ -1,0 +1,8 @@
+# Physical device: iPhone 14 Pro Max, iOS 27.2.1, release build of example/lib/selftest.dart, results read from the app's tmp/selftest.txt. Direct cases only: mitmproxy's profile is not installed on the phone, so the proxy cases were not run. 2026-12-03T12:37Z
+platform ios default stack URLSession
+OK   2a pinned direct, current pin: expected PASS, got PASS 200
+OK   2b pinned direct, only backup slot matches: expected PASS, got PASS 200
+OK   2c pinned direct, no pin matches: expected BLOCKED, got BLOCKED pin mismatch [sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=, sha256/s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=, sha256/sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=, sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=]
+OK   2d intermediate pin only: expected PASS, got PASS 200
+3 checks: 1 for 3 Connection:close requests, 0 for 3 more keep-alive requests (URLSession)
+DONE

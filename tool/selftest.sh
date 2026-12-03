@@ -32,7 +32,7 @@ if [ -n "$EXTRA_ROOT" ]; then
 fi
 if [ "$PLATFORM" = android ]; then
   adb reverse tcp:8443 tcp:8443
-  DEFINES="$DEFINES --dart-define=PROXY=10.0.2.2:8080 --dart-define=TRUST_CA_B64=$CA"
+  DEFINES="$DEFINES --dart-define=PROXY=${PROXY_ADDR:-10.0.2.2:8080} --dart-define=TRUST_CA_B64=$CA"
   flutter build apk --debug -t lib/selftest.dart $DEFINES
   adb install -r build/app/outputs/flutter-apk/app-debug.apk
   adb logcat -c
