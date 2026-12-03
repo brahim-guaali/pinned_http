@@ -1,6 +1,6 @@
 name: pinned_http
 description: Certificate pinning by public key (SPKI) for package:http, checked on the connection that carries the request. URLSession on iOS, dart:io elsewhere.
-version: 0.2.0
+version: 0.3.0
 homepage: https://brahim-guaali.github.io/pinned_http/
 repository: https://github.com/brahim-guaali/pinned_http
 issue_tracker: https://github.com/brahim-guaali/pinned_http/issues

@@ -42,9 +42,11 @@ PinnedClient cronetPinnedClient({
   String Function(Uri url)? findProxy,
   bool forceDartIo = false,
   void Function(Object error)? onFallback,
+  DateTime? expires,
 }) {
   PinnedClient plain() => PinnedClient(
     pins: pins,
+    expires: expires,
     onPinCheck: onPinCheck,
     onProtocol: onProtocol,
     preferHttp3: preferHttp3,
@@ -53,7 +55,7 @@ PinnedClient cronetPinnedClient({
   );
   if (forceDartIo || !Platform.isAndroid) return plain();
   // Validate first, so a bad pin is an ArgumentError, not a fallback.
-  final pinSet = PinSet(pins);
+  final pinSet = PinSet(pins, expires: expires);
   cronetPublicKeyPins(pinSet, now: DateTime.now()); // throws on overlap
   final CronetEngine engine;
   try {

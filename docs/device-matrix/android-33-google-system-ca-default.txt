@@ -1,0 +1,20 @@
+SELFTEST platform android default stack dart:io
+SELFTEST OK   1a unpinned via mitm (reverse): expected PASS, got PASS 200
+SELFTEST OK   1b pinned via mitm (reverse): expected BLOCKED, got BLOCKED pin mismatch [sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+SELFTEST OK   1c unpinned via mitm (proxy): expected PASS, got PASS 200
+SELFTEST OK   1d pinned via mitm (proxy): expected BLOCKED, got BLOCKED pin mismatch [sha256/QlgXnpcq5y28dDFTeu331mR9M8Wos2eNoxggTSj0Y+o=]
+SELFTEST OK   2a pinned direct, current pin: expected PASS, got PASS 200
+SELFTEST OK   2b pinned direct, only backup slot matches: expected PASS, got PASS 200
+SELFTEST OK   2c pinned direct, no pin matches: expected BLOCKED, got BLOCKED pin mismatch [sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+SELFTEST OK   2d intermediate pin only: expected BLOCKED, got BLOCKED pin mismatch [sha256/FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=]
+SELFTEST 3 checks: 3 for 3 Connection:close requests, 1 for 3 more keep-alive requests (dart:io)
+SELFTEST C0 stack cronet
+SELFTEST OK   C1a unpinned Cronet via mitm (reverse): expected PASS, got PASS 200
+SELFTEST OK   C1b pinned Cronet via mitm (reverse): expected BLOCKED, got BLOCKED pin mismatch []
+SELFTEST OK   C2a Cronet direct, current pin: expected PASS, got PASS 200
+SELFTEST OK   C2b Cronet direct, only backup slot matches: expected PASS, got PASS 200
+SELFTEST OK   C2c Cronet direct, no pin matches: expected BLOCKED, got BLOCKED pin mismatch []
+SELFTEST OK   C2d Cronet intermediate pin only (whole chain checked): expected PASS, got PASS 200
+SELFTEST OK   C3 Cronet h3 pinned cloudflare-quic.com: protocols [h3, h3, h3]
+SELFTEST OK   C3b Cronet h3 host, no pin matches: expected BLOCKED, got BLOCKED pin mismatch []
+SELFTEST DONE

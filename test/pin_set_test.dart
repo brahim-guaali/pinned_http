@@ -101,4 +101,32 @@ void main() {
     expect(e.message, contains('a.com'));
     expect(e.message, contains(a));
   });
+
+  test('expires: pins stop applying at that time', () {
+    final live = PinSet({
+      'api.example.com': [a, b],
+    }, expires: DateTime.now().add(const Duration(days: 30)));
+    expect(live.isPinned('api.example.com'), isTrue);
+    expect(live.expired, isFalse);
+    final past = PinSet({
+      'api.example.com': [a, b],
+    }, expires: DateTime.now().subtract(const Duration(seconds: 1)));
+    expect(past.isPinned('api.example.com'), isFalse);
+    expect(past.forHost('api.example.com'), isNull);
+    expect(past.expired, isTrue);
+  });
+
+  test('pinOnly with reportOnly is refused', () {
+    expect(
+      () => PinnedClient(
+        pins: {
+          'api.example.com': [a, b],
+        },
+        forceDartIo: true,
+        pinOnly: true,
+        reportOnly: true,
+      ),
+      throwsArgumentError,
+    );
+  });
 }

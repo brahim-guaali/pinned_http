@@ -6,15 +6,16 @@ import 'package:http/http.dart' as http;
 import 'package:pinned_http/pinned_http.dart';
 import 'package:pinned_http/stack.dart';
 
-/// How long Cronet keeps the pins. pinned_http pins have no expiry date yet,
-/// so they are given one far enough away never to lapse in an app's life.
+/// How long Cronet keeps pins that have no `PinSet.expires`: far enough away
+/// never to lapse in an app's life.
 const pinLifetime = Duration(days: 3653); // about ten years
 
 /// Chromium's net error for a pinned host whose verified chain has no pinned
 /// key (`net/base/net_error_list.h`).
 const errSslPinnedKeyNotInCertChain = -150;
 
-/// The Cronet pins for [pins], expiring [pinLifetime] after [now].
+/// The Cronet pins for [pins], expiring at `pins.expires`, or [pinLifetime]
+/// after [now] when it has none.
 ///
 /// * `api.example.com` pins exactly that host (`includeSubdomains: false`).
 /// * `*.example.com` becomes `example.com` with `includeSubdomains: true`.
@@ -49,7 +50,7 @@ List<PublicKeyPins> cronetPublicKeyPins(PinSet pins, {required DateTime now}) {
       wildcard || (previous?.$2 ?? false),
     );
   });
-  final expiration = now.add(pinLifetime);
+  final expiration = pins.expires ?? now.add(pinLifetime);
   return [
     for (final MapEntry(key: host, value: (hostPins, subdomains))
         in merged.entries)

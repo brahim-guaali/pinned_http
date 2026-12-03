@@ -13,15 +13,32 @@ import 'spki.dart';
 /// Every host needs at least two different pins: the key in use and a backup
 /// key kept offline. With a single pin, losing or rotating that key locks
 /// every installed copy of the app out of the server until users update.
+///
+/// With [expires], the pins stop applying at that time: every host then gets
+/// normal certificate validation only, as with Android's
+/// `<pin-set expiration>`. It caps how long an app that is never updated can
+/// be locked out by a lost key.
 class PinSet {
   /// Validates [pins] and throws [ArgumentError] when a host or pin is
   /// malformed, or a host has fewer than two different pins.
-  PinSet(Map<String, List<String>> pins) : _pins = _validate(pins);
+  PinSet(Map<String, List<String>> pins, {this.expires})
+    : _pins = _validate(pins);
 
   final Map<String, Set<String>> _pins;
 
-  /// The pins for [host], or `null` when [host] is not pinned.
+  /// When the pins stop applying, or `null` for never.
+  final DateTime? expires;
+
+  /// Whether [expires] has passed.
+  bool get expired {
+    final e = expires;
+    return e != null && !DateTime.now().isBefore(e);
+  }
+
+  /// The pins for [host], or `null` when [host] is not pinned (or the pins
+  /// have [expired]).
   Set<String>? forHost(String host) {
+    if (expired) return null;
     final h = _normalizeHost(host);
     final exact = _pins[h];
     if (exact != null) return exact;
@@ -35,7 +52,7 @@ class PinSet {
 
   /// Every pinned host name (normalised to lower case, `*.example.com` for a
   /// wildcard) with its pins. For stacks that take the pins up front, such as
-  /// Cronet.
+  /// Cronet, which must also apply [expires].
   Map<String, Set<String>> get byHost => Map.unmodifiable(_pins);
 
   static Map<String, Set<String>> _validate(Map<String, List<String>> pins) {
@@ -163,6 +180,7 @@ class PinCheck {
     required this.matched,
     required this.presentedPins,
     required this.stack,
+    this.trusted = true,
   });
 
   /// The host that was checked, as the request URL names it.
@@ -174,6 +192,13 @@ class PinCheck {
   /// Whether a presented certificate matched a pin.
   final bool matched;
 
+  /// Whether the chain passed normal validation (trust store, host name,
+  /// dates). When it did not, the connection fails on that, whatever
+  /// [matched] says: a report with `trusted: false` shows an interception by
+  /// a CA the device does not trust, or a broken server certificate.
+  /// Always `true` with `pinOnly`, which skips normal validation.
+  final bool trusted;
+
   /// The SPKI pins of the certificates that were checked (see
   /// [PinMismatchException.presentedPins]).
   final List<String> presentedPins;
@@ -184,14 +209,16 @@ class PinCheck {
   @override
   String toString() =>
       'PinCheck(${stack.name} $host:$port '
+      '${trusted ? '' : 'UNTRUSTED '}'
       '${matched ? 'matched' : 'MISMATCH'} $presentedPins)';
 }
 
 /// Called after every pin check. Exceptions it throws are ignored, so a bug
 /// in logging code cannot break requests.
 ///
-/// On the dart:io path with BoringSSL (Android, Linux, Windows) it can run
-/// more than once for one handshake, once per verification error (for
+/// It runs once per check: on dart:io, once per new connection; on
+/// `URLSession`, once per trust challenge. With `pinOnly` on dart:io it can
+/// run more than once for one handshake, once per verification error (for
 /// example an unknown issuer and a name mismatch); every call checks the
 /// same certificate and reaches the same result.
 typedef PinCheckCallback = void Function(PinCheck check);

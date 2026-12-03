@@ -15,6 +15,7 @@ http.Client createPinnedClient(
   required bool forceDartIo,
   bool preferHttp3 = true,
   bool pinOnly = false,
+  bool reportOnly = false,
   List<String>? extraRootCertificates,
 }) => throw UnsupportedError(
   'pinned_http does not support the web: browsers do not let pages pin '

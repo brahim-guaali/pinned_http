@@ -33,8 +33,10 @@ class PinnedClient extends http.BaseClient {
   /// * `pins`: host name (`api.example.com`, or `*.example.com` for one level
   ///   of subdomains) to at least two `sha256/<base64>` SPKI pins. Host names
   ///   only: no scheme, no port. Validated at once; see [PinSet].
-  /// * `onPinCheck`: called after every check, matched or not. Use it to log
-  ///   or count checks. Exceptions it throws are ignored.
+  /// * `onPinCheck`: called after every check, matched or not, and when a
+  ///   pinned host's chain fails normal validation (`PinCheck.trusted` is
+  ///   then `false`). Use it to log or count checks. Exceptions it throws
+  ///   are ignored.
   /// * `onProtocol`: called once per completed request with the HTTP version
   ///   it used (`http/1.1`, `h2` or `h3`) and the stack that sent it.
   ///   Exceptions it throws are ignored. On the dart:io path it is always
@@ -50,13 +52,20 @@ class PinnedClient extends http.BaseClient {
   ///   to reproduce Android behavior on a Mac.
   /// * `pinOnly` (dart:io path only, off by default): accept a pinned leaf key
   ///   *instead of* normal validation, with no certificate authority, host
-  ///   name, Certificate Transparency or revocation check; only the key and
-  ///   the dates. For servers without a publicly trusted certificate
+  ///   name or chain check; only the key and the dates. For servers without a publicly trusted certificate
   ///   (self-signed, a private CA). It makes your private keys, including the
   ///   offline backup, as sensitive as a certificate authority's.
   /// * `extraRootCertificates` (dart:io path only): PEM certificates trusted
   ///   as roots in addition to the system's, for a private CA. Prefer it to
   ///   `pinOnly`: the chain and host name are still checked.
+  /// * `expires`: when the pins stop applying. From then on every host gets
+  ///   normal validation only, so an app that is never updated cannot stay
+  ///   locked out by a lost key past that date. Pick a date a few months
+  ///   after your next planned release, and move it with each release.
+  /// * `reportOnly` (not with `pinOnly`): run and report every check through
+  ///   `onPinCheck`, but let mismatches through. Normal validation still
+  ///   applies. For rolling pinning out: ship it reporting, read the reports,
+  ///   then enforce.
   PinnedClient({
     required Map<String, List<String>> pins,
     PinCheckCallback? onPinCheck,
@@ -66,8 +75,10 @@ class PinnedClient extends http.BaseClient {
     bool forceDartIo = false,
     bool pinOnly = false,
     List<String>? extraRootCertificates,
+    DateTime? expires,
+    bool reportOnly = false,
   }) : this._(
-         PinSet(pins),
+         PinSet(pins, expires: expires),
          onPinCheck,
          onProtocol,
          preferHttp3,
@@ -75,6 +86,7 @@ class PinnedClient extends http.BaseClient {
          forceDartIo,
          pinOnly,
          extraRootCertificates,
+         reportOnly,
        );
 
   PinnedClient._(
@@ -86,6 +98,7 @@ class PinnedClient extends http.BaseClient {
     bool forceDartIo,
     bool pinOnly,
     List<String>? extraRootCertificates,
+    bool reportOnly,
   ) : stack = defaultStack(forceDartIo: forceDartIo),
       _inner = createPinnedClient(
         pins,
@@ -95,6 +108,7 @@ class PinnedClient extends http.BaseClient {
         forceDartIo: forceDartIo,
         preferHttp3: preferHttp3,
         pinOnly: pinOnly,
+        reportOnly: reportOnly,
         extraRootCertificates: extraRootCertificates,
       );
 

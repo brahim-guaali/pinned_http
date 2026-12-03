@@ -13,7 +13,11 @@ Your app talks only to servers that hold the keys you pinned, even when a certif
 
 ## Do you need this?
 
-Most apps should not pin. Google and Apple both advise against it: normal validation, with [Certificate Transparency](https://developer.android.com/privacy-and-security/security-config) on Android and [required CT](https://support.apple.com/en-us/103214) on Apple platforms, already catches mis-issued certificates, and a pin you can't update can lock every installed copy of your app out of your server. Pin when you must: [OWASP MASVS-NETWORK-2](https://mas.owasp.org/MASVS/controls/MASVS-NETWORK-2/) asks for identity pinning on endpoints you control, and security audits of banking, health and payment apps check it.
+Most apps should not pin. Google calls pinning ["not recommended for Android apps"](https://developer.android.com/privacy-and-security/security-ssl), and Apple says that ["in most cases, pinning is not necessary and should be avoided"](https://developer.apple.com/news/?id=g9ejcf8y): a pin you can't update can lock every installed copy of your app out of your server. Apple platforms also require [Certificate Transparency](https://support.apple.com/en-us/103214) for publicly trusted certificates, which exposes mis-issued ones. Pin when you must: [OWASP MASVS-NETWORK-2](https://mas.owasp.org/MASVS/controls/MASVS-NETWORK-2/) asks for identity pinning on endpoints you control, and security audits of banking, health and payment apps check it.
+
+Certificate Transparency does less on Android: the platform checks it only from Android 16, off by default until Android 17 ([Network Security Config](https://developer.android.com/privacy-and-security/security-config)), and `dart:io` does not check it at all. On the `dart:io` path a mis-issued certificate for your domain passes normal validation; a pin is what stops it.
+
+If you pin, Google's advice is backup pins "and a sufficiently short expiration period". `PinnedClient` requires a backup pin for every host, takes an `expires` date, and has a `reportOnly` mode for rolling pins out ([Rolling out and expiry](#rolling-out-and-expiry)).
 
 If you must pin, look at what your app actually sends requests with:
 
@@ -21,10 +25,10 @@ If you must pin, look at what your app actually sends requests with:
 |---|---|---|
 | `cronet_http` (Android) | Network Security Config [`<pin-set>`](https://developer.android.com/privacy-and-security/security-config#CertificatePinning) | No. Tested: with a `<pin-set>`, an intercepting proxy whose CA is in the **system** store is blocked; [see below](#tested-what-the-platform-configs-cover). |
 | `ok_http` (Android) | Network Security Config `<pin-set>` | No: OkHttp uses the same platform trust manager (not tested here). |
-| `cupertino_http` (iOS, macOS) | [`NSPinnedDomains`](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains) in `Info.plist` | No, if the pins can be fixed at build time. |
+| `cupertino_http`, and `dart:io` on iOS | [`NSPinnedDomains`](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains) in `Info.plist` | No, if the pins can be fixed at build time. Tested: it blocked both `cupertino_http` and a plain `dart:io` `IOClient` ([see below](#tested-what-the-platform-configs-cover)). |
 | **`dart:io`**: `package:http`'s default `IOClient`, dio's default adapter, on Android, Linux and Windows | **None.** Network Security Config does not reach `dart:io` ([flutter#96722](https://github.com/flutter/flutter/issues/96722); tested below), and there is no SPKI pinning in `SecurityContext` ([dart-lang/sdk#35981](https://github.com/dart-lang/sdk/issues/35981), open since 2019) | **Yes.** This is the gap `pinned_http` fills. |
 
-`pinned_http` also helps when you want **one pin list in Dart for every platform**, or pins you can change at run time (build a new `PinnedClient` from a config you fetch), which the XML and `Info.plist` configs can't do.
+`pinned_http` also helps when you want **one pin list in Dart for every platform**, reports of every check (`onPinCheck`), or pins you can change at run time (build a new `PinnedClient` from a config you fetch), which the XML and `Info.plist` configs can't do.
 
 ### Tested: what the platform configs cover
 
@@ -34,6 +38,16 @@ On an Android 13 emulator with mitmproxy's CA installed as a **system** CA (the 
 |---|---|---|---|
 | none | intercepted (200, token visible) | intercepted (200, token visible) | 200 |
 | `<pin-set>` for the host | **intercepted** (200, token visible) | **blocked** (`ERR_CERT_AUTHORITY_INVALID`) | 200 |
+
+On an iOS 27 simulator with mitmproxy's CA as a trusted root, the same plain clients ([raw output](docs/device-matrix/ios-27-native-config.txt)):
+
+| `NSPinnedDomains` | `dart:io` `IOClient` through mitmproxy | `cupertino_http` through mitmproxy |
+|---|---|---|
+| none | intercepted (200) | intercepted (200) |
+| the host pinned to other keys | **blocked** (`HandshakeException`) | **blocked** (`NSURLErrorDomain -1200`) |
+| same app, a host not in `NSPinnedDomains` | 200 | 200 |
+
+`dart:io` on iOS evaluates the chain with the system's trust evaluation, which applies `NSPinnedDomains`; on Android it uses its own BoringSSL and the system store, which the Network Security Config does not reach.
 
 ## Install
 
@@ -96,7 +110,7 @@ Pinning in Flutter has had three common weaknesses:
 
 - **The check runs on a different connection.** Some packages open a separate connection to look at the certificate, then send the request on another. An attacker can let the check through and intercept the real request.
 - **The whole certificate is hashed.** Every renewal (every 90 days with Let's Encrypt) breaks the app unless a new pin ships first.
-- **The pin replaces normal validation.** The common `dart:io` recipe (`SecurityContext(withTrustedRoots: false)` and a `badCertificateCallback` that compares the key) drops the chain, host name, Certificate Transparency and revocation checks. A leaked key then works for any host that pins it, from any server.
+- **The pin replaces normal validation.** The common `dart:io` recipe (`SecurityContext(withTrustedRoots: false)` and a `badCertificateCallback` that compares the key) drops the chain and host name checks. A leaked key then works for any host that pins it, from any server.
 
 
 ![Check-then-send uses two connections and leaks; pinned_http checks the one that carries the request](https://raw.githubusercontent.com/brahim-guaali/pinned_http/main/docs/diagrams/separate-vs-same-connection.svg)
@@ -116,7 +130,7 @@ Pinning in Flutter has had three common weaknesses:
 | When the pin is checked | Each trust challenge (about once per session and host) | Every new TLS connection, before the request is written |
 | HTTP versions | HTTP/1.1, HTTP/2, HTTP/3 | HTTP/1.1 |
 | Cookies, cache | In memory, per session (ephemeral) | None |
-| Proxy | System settings | `findProxy` (environment variables by default; the Android system proxy is not read). The `CONNECT` tunnel is opened by `pinned_http`, so proxied connections get the same checks. |
+| Proxy | System settings | `findProxy` (environment variables by default; the Android system proxy is not read), parsed with `HttpClient`'s rules. The `CONNECT` tunnel is opened by `pinned_http` (30-second limit on the proxy's answer), so proxied connections get the same checks. A proxy that asks for credentials (`407`) fails the request; put them in the `findProxy` answer (`PROXY user:password@host:port`). |
 
 **Pin the leaf key** (plus its offline backup). It is the only pin both stacks accept. An intermediate pin passes on iOS but fails on the dart:io path.
 
@@ -136,7 +150,7 @@ For a private CA, pass its certificate: the chain and host name are still checke
 PinnedClient(pins: pins, extraRootCertificates: [privateCaPem]);
 ```
 
-For a self-signed server, `pinOnly: true` accepts a pinned leaf key **instead of** normal validation: only the key and the dates are checked, not the host name, a chain, Certificate Transparency or revocation. Your keys, including the offline backup, then become as sensitive as a certificate authority's. Both settings apply to the dart:io path; on iOS and macOS the system's validation always runs.
+For a self-signed server, `pinOnly: true` accepts a pinned leaf key **instead of** normal validation: only the key and the dates are checked, not the host name or a chain. Your keys, including the offline backup, then become as sensitive as a certificate authority's. Both settings apply to the dart:io path; on iOS and macOS the system's validation always runs.
 
 To run the dart:io path on a Mac (in tests, or to reproduce Android behavior), pass `forceDartIo: true`.
 
@@ -155,6 +169,28 @@ If you pin one key and it is lost, leaked or rotated, every installed copy of yo
 3. Next release: pin B and a new backup C. Keep the server on B until almost all users have updated.
 
 Make sure your server or CDN renews certificates **with the same key** (for example `certbot --reuse-key`). If your CDN rotates keys on its own and you cannot control it, pinning the leaf will break your app; do not pin such hosts.
+
+## Rolling out and expiry
+
+**Report first.** `reportOnly: true` runs every check and reports it through `onPinCheck`, but lets mismatches through (normal validation still applies). Ship it, count the mismatches by network and country, then enforce.
+
+```dart
+PinnedClient(
+  pins: pins,
+  reportOnly: true,
+  onPinCheck: (c) {
+    if (!c.matched || !c.trusted) analytics.log('pin', '$c');
+  },
+);
+```
+
+`PinCheck.trusted` is `false` when a pinned host's chain failed normal validation (an intercepting proxy whose CA the device does not trust, a broken certificate); that connection fails whatever the mode.
+
+**Set an expiry.** `expires` is when the pins stop applying; from then on every host gets normal validation only. It caps how long a copy of the app that is never updated can be locked out by a lost key. Pick a date a few months after your next planned release, and move it with each release.
+
+```dart
+PinnedClient(pins: pins, expires: DateTime.utc(2027, 9, 1));
+```
 
 ## Getting pins safely
 
@@ -224,11 +260,13 @@ Use Android's own Network Security Config `<pin-set>` with `cronet_http` or `ok_
 
 **Does it work with dio?** Not directly: dio has its own adapters. `PinnedClient` is for `package:http` and anything that accepts an `http.Client`.
 
+**What if my app sets `HttpOverrides`?** `PinnedClient` builds its `HttpClient`s with the SDK's own implementation, whatever override is installed, so an override cannot drop the pin check. Your override does not apply to `PinnedClient`'s requests.
+
 **Does it support the web?** No, and nothing can: a page never sees the certificate, and browsers removed HTTP Public Key Pinning in 2018. `PinnedClient` throws `UnsupportedError` there, so a web build fails loudly instead of running unpinned. On Flutter web, use `package:http`'s `BrowserClient` behind a conditional import, and rely on what the browser enforces: normal validation, Certificate Transparency (Chrome and Safari require it), and HSTS on your domain (preloaded if you can).
 
 **HTTP/2 and HTTP/3?** On iOS and macOS, `URLSession` uses them as usual (see [Which HTTP version was used](#which-http-version-was-used) to check). On Android, `PinnedClient` uses `dart:io` (HTTP/1.1); for HTTP/2 and HTTP/3, use `cronet_http` with a Network Security Config `<pin-set>` ([above](#android-with-cronet-or-okhttp)).
 
-**Isn't this 20 lines of `dart:io`?** The well-known 20 lines (`SecurityContext(withTrustedRoots: false)` plus a key check in `badCertificateCallback`) turn normal validation off. Checking the key *after* normal validation, before the request is written, needs `HttpClient.connectionFactory`, and then `HttpClient`'s own proxy tunnel skips the check, so the tunnel has to be opened by hand. The rest is what the [tests](test/) cover: redirects that leave or enter a pinned host (dart:io's own redirect handling would skip the check, and credentials must be dropped), plain `http://` to a pinned host, at least one backup pin, wildcards, telling a pin mismatch from an expired certificate, and the full `package:http` conformance suite.
+**Isn't this 20 lines of `dart:io`?** The well-known 20 lines (`SecurityContext(withTrustedRoots: false)` plus a key check in `badCertificateCallback`) turn normal validation off. Checking the key *after* normal validation, before the request is written, needs `HttpClient.connectionFactory`, and then `HttpClient`'s own proxy tunnel skips the check, so the tunnel has to be opened by hand. The rest is what the [tests](test/) cover: redirects that leave or enter a pinned host (dart:io's own redirect handling would skip the check, and credentials must be dropped), plain `http://` to a pinned host, at least one backup pin, wildcards, telling a pin mismatch from an expired certificate, and `package:http`'s conformance suite on both paths (bodyless-request cases skipped).
 
 **How do I turn pinning off in debug builds?** Build a plain `http.Client` in debug and a `PinnedClient` in release. Don't ship a switch that turns pinning off.
 
@@ -238,9 +276,9 @@ Use Android's own Network Security Config `<pin-set>` with `cronet_http` or `ok_
 
 ## Limits and roadmap
 
-Found by two independent reviews (a production engineer and a security auditor) and the [device matrix](docs/device-matrix.md). Help is welcome on any of them.
+Found by independent reviews and the [device matrix](docs/device-matrix.md). Help is welcome on any of them.
 
-- **No pin expiry, report-only mode or remote switch yet.** A pinned app depends on the server keeping its key (or rotating to the backup). To change pins remotely today, fetch your pin config, build a new `PinnedClient` and swap it in.
+- **No remote pin updates built in.** To change pins remotely, fetch your pin config (over a channel you trust), build a new `PinnedClient` and swap it in. `expires` caps the damage of a lost key in the meantime.
 - **Settings a real app may need are not exposed yet:** timeouts and connection limits on dart:io (no connect timeout: the operating system's applies), user agent, client certificates (mTLS), iOS background sessions. Set per-request timeouts with `.timeout()` meanwhile.
 - **iOS runs the system trust check in the challenge callback**, on the Dart thread. Measure it on a device if you send many first requests at once.
 - **What a mismatch reports differs by stack.** A certificate the system does not trust (a captive portal, a TLS-inspecting proxy whose CA is not installed) fails normal validation first on both stacks, with the platform's usual error. `PinMismatchException.presentedPins` holds the whole chain on iOS and the leaf on dart:io.
@@ -252,10 +290,10 @@ Found by two independent reviews (a production engineer and a security auditor) 
 
 ## Contributing
 
-pinned_http is young, and help is welcome, from a typo fix to a report-only mode.
+pinned_http is young, and help is welcome, from a typo fix to a dio adapter.
 
 - **Start here:** issues labelled [good first issue](https://github.com/brahim-guaali/pinned_http/labels/good%20first%20issue) are small and well described.
-- **Bigger pieces:** [help wanted](https://github.com/brahim-guaali/pinned_http/labels/help%20wanted), such as pin expiry and a report-only mode.
+- **Bigger pieces:** [help wanted](https://github.com/brahim-guaali/pinned_http/labels/help%20wanted), such as a dio adapter and connection timeouts on dart:io.
 - **Using it in production?** Share how you rotate keys in [Discussions](https://github.com/brahim-guaali/pinned_http/discussions). Real setups decide what comes next.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Security issues go privately through [SECURITY.md](SECURITY.md).

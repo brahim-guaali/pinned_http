@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:http/http.dart' as http;
 import 'package:pinned_http/pinned_http.dart';
+import 'package:pinned_http/src/io_connect.dart';
 
 import 'fixtures.dart';
 
@@ -147,7 +148,10 @@ void suite(bool pinOnly) {
       url = Uri.parse('https://localhost:${server.port}/');
       final c = client([leaf, backup]);
       await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
-      expect(checks, isEmpty);
+      // Reported once, as untrusted: the key matched, the chain did not.
+      expect(checks.single.trusted, isFalse);
+      expect(checks.single.matched, isTrue);
+      expect(checks.single.presentedPins, [leaf]);
       c.close();
     });
 
@@ -159,7 +163,7 @@ void suite(bool pinOnly) {
         c.get(Uri.parse('https://a.b.localhost:${server.port}/')),
         throwsA(isA<HandshakeException>()),
       );
-      expect(checks, isEmpty);
+      expect(checks.single.trusted, isFalse);
       c.close();
     }, skip: noLocalhostSubdomains);
 
@@ -228,6 +232,128 @@ void suite(bool pinOnly) {
       c.close();
       await refusing.close();
     });
+
+    test('reportOnly: a mismatch is reported and let through', () async {
+      await server.close(force: true);
+      server = await serve('ca-other');
+      url = Uri.parse('https://localhost:${server.port}/');
+      final c = PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        forceDartIo: true,
+        extraRootCertificates: roots,
+        onPinCheck: checks.add,
+        reportOnly: true,
+      );
+      expect((await c.get(url)).body, 'ok');
+      expect(checks.single.matched, isFalse);
+      expect(checks.single.trusted, isTrue);
+      c.close();
+    });
+
+    test('reportOnly still requires normal validation', () async {
+      await server.close(force: true);
+      server = await serve('localhost-rsa');
+      url = Uri.parse('https://localhost:${server.port}/');
+      final c = PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        forceDartIo: true,
+        extraRootCertificates: roots,
+        reportOnly: true,
+      );
+      await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
+      c.close();
+    });
+
+    test('expired pins: normal validation only', () async {
+      await server.close(force: true);
+      server = await serve('ca-other');
+      url = Uri.parse('https://localhost:${server.port}/');
+      PinnedClient until(DateTime expires) => PinnedClient(
+        pins: {
+          'localhost': [leaf, backup],
+        },
+        forceDartIo: true,
+        extraRootCertificates: roots,
+        onPinCheck: checks.add,
+        expires: expires,
+      );
+      final live = until(DateTime.now().add(const Duration(days: 1)));
+      await expectLater(live.get(url), throwsA(isA<PinMismatchException>()));
+      checks.clear();
+      final past = until(DateTime.now().subtract(const Duration(seconds: 1)));
+      expect((await past.get(url)).body, 'ok');
+      expect(checks, isEmpty, reason: 'expired pins are not checked');
+      live.close();
+      past.close();
+    });
+
+    test('an HttpOverrides that drops connectionFactory cannot turn the pin '
+        'off', () async {
+      await server.close(force: true);
+      server = await serve('ca-other');
+      url = Uri.parse('https://localhost:${server.port}/');
+      final overrides = _CountingOverrides();
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final c = client([leaf, backup]);
+        await expectLater(c.get(url), throwsA(isA<PinMismatchException>()));
+        c.close();
+      }, overrides);
+      expect(overrides.created, 0);
+    });
+
+    test('a proxy that never answers CONNECT times out', () async {
+      final silent = await ServerSocket.bind('127.0.0.1', 0);
+      final held = <Socket>[];
+      silent.listen(held.add);
+      final watch = Stopwatch()..start();
+      await expectLater(
+        connectVerified(
+          'localhost',
+          server.port,
+          context: SecurityContext.defaultContext,
+          proxies: parseProxySpec('PROXY 127.0.0.1:${silent.port}'),
+          verify: (_) {},
+          onCancelable: (_) {},
+          tunnelTimeout: const Duration(milliseconds: 300),
+        ),
+        throwsA(isA<SocketException>()),
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      for (final s in held) {
+        s.destroy();
+      }
+      await silent.close();
+    });
+
+    test('cancelling during CONNECT closes the tunnel', () async {
+      final silent = await ServerSocket.bind('127.0.0.1', 0);
+      final asked = Completer<void>();
+      final closed = Completer<void>();
+      silent.listen(
+        (s) => s.listen((_) {
+          if (!asked.isCompleted) asked.complete();
+        }, onDone: closed.complete),
+      );
+      void Function()? cancel;
+      final pending = connectVerified(
+        'localhost',
+        server.port,
+        context: SecurityContext.defaultContext,
+        proxies: parseProxySpec('PROXY 127.0.0.1:${silent.port}'),
+        verify: (_) {},
+        onCancelable: (c) => cancel = c,
+      );
+      final failed = expectLater(pending, throwsA(anything));
+      await asked.future.timeout(const Duration(seconds: 5));
+      cancel!();
+      await failed;
+      await closed.future.timeout(const Duration(seconds: 5));
+      await silent.close();
+    });
   }
 
   test('rejects an expired certificate even when its key is pinned', () async {
@@ -250,9 +376,9 @@ void suite(bool pinOnly) {
       );
       expect(checks.single.matched, isFalse);
     } else {
-      // Normal validation refuses it before the pin is looked at.
+      // Normal validation refuses it; the check is reported as untrusted.
       await expectLater(c.get(url), throwsA(isA<HandshakeException>()));
-      expect(checks, isEmpty);
+      expect(checks.single.trusted, isFalse);
     }
     c.close();
   });
@@ -455,5 +581,15 @@ class ConnectProxy {
   Future<void> close() async {
     await _server.close();
     await _targets.close();
+  }
+}
+
+class _CountingOverrides extends HttpOverrides {
+  int created = 0;
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    created++;
+    // An override that loses settings: a fresh client, nothing forwarded.
+    return super.createHttpClient(context);
   }
 }

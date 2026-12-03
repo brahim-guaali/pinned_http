@@ -1,16 +1,33 @@
-## Unreleased
+## 0.3.0
+
+**Breaking (dart:io path):** normal certificate validation runs before the
+pin. A pinned server whose certificate the system does not trust (self-signed,
+a private CA, an old Android missing a root) fails with a `HandshakeException`
+until you pass `extraRootCertificates`, or `pinOnly: true` for the earlier
+pin-instead-of-validation behaviour.
 
 * dart:io path: normal certificate validation (the system's trust store, the
   host name, the dates) runs first, then the leaf key must match a pin,
   checked on the same socket before the request is written. Proxies from
   `findProxy` are reached through a `CONNECT` tunnel opened by the package,
-  so proxied connections get both checks.
+  so proxied connections get both checks. `findProxy` answers are parsed with
+  `HttpClient`'s rules (IPv6 addresses in brackets, a malformed answer throws
+  an `HttpException`); a proxy gets 30 seconds to answer `CONNECT`, and
+  cancelling a request closes its tunnel.
+* dart:io path: the `HttpClient`s are the SDK's own, whatever `HttpOverrides`
+  the app installed, so an override cannot drop the pin check.
 * `pinOnly`: accept a pinned leaf key instead of normal validation (key and
   dates only), for servers without a publicly trusted certificate.
 * `extraRootCertificates`: PEM roots trusted on the dart:io path in addition
   to the system's, for a private CA.
+* `expires` (`PinnedClient`, `PinSet`): when the pins stop applying; every
+  host then gets normal validation only.
+* `reportOnly`: run and report every check, let mismatches through. Not with
+  `pinOnly`.
+* `PinCheck.trusted`: `false` when a pinned host's chain failed normal
+  validation, reported on both paths.
 * README: when not to pin, and when Android's Network Security Config or
-  iOS `NSPinnedDomains` is enough, with the Android emulator test
+  iOS `NSPinnedDomains` is enough, with the emulator and simulator tests
   (`tool/native_config.sh`).
 
 ## 0.2.0

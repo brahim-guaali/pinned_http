@@ -1,0 +1,21 @@
+# tool/native_config.sh on the iPhone 18 Pro simulator (iOS 27), mitmproxy CA
+# added as a trusted root (simctl keychain add-root-cert),
+# mitmdump --mode reverse:https://httpbin.org@8443. 127.0.0.1.sslip.io and
+# 127-0-0-1.sslip.io both resolve to 127.0.0.1; only the first is in
+# tool/nsc/ios-pinned.plist (NSPinnedDomains, pins that mitmproxy's key does
+# not match). Plain clients, no pinned_http. 2026-12-03.
+
+$ tool/native_config.sh ios none https://127.0.0.1.sslip.io:8443/get
+PROBE variant none url https://127.0.0.1.sslip.io:8443/get
+PROBE dart:io IOClient: PASS 200
+PROBE cupertino_http: PASS 200
+
+$ tool/native_config.sh ios pinned https://127.0.0.1.sslip.io:8443/get
+PROBE variant pinned url https://127.0.0.1.sslip.io:8443/get
+PROBE dart:io IOClient: BLOCKED HandshakeException HandshakeException: Handshake error in client (OS Error: 
+PROBE cupertino_http: BLOCKED NSErrorClientException NSErrorClientException: A TLS error caused the secure connection to fail. [domain=NSURLErrorDomain, code=-1200], uri=https://127.0.0.1.sslip.io:8443/get
+
+$ tool/native_config.sh ios pinned https://127-0-0-1.sslip.io:8443/get   # same build config, host not pinned
+PROBE variant pinned url https://127-0-0-1.sslip.io:8443/get
+PROBE dart:io IOClient: PASS 200
+PROBE cupertino_http: PASS 200

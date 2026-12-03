@@ -22,6 +22,14 @@
           <dict><key>SPKI-SHA256-BASE64</key><string>Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=</string></dict>
         </array>
       </dict>
+      <key>127.0.0.1.sslip.io</key>
+      <dict>
+        <key>NSPinnedLeafIdentities</key>
+        <array>
+          <dict><key>SPKI-SHA256-BASE64</key><string>FgTQKWduJzm+EU9DWM6ND0SAfAZX/4FkKyqoM34Nqzw=</string></dict>
+          <dict><key>SPKI-SHA256-BASE64</key><string>Az4eIYs4b+DZ4hAyx128UVuxLxXXrmj1BlF+135CQLY=</string></dict>
+        </array>
+      </dict>
     </dict>
   </dict>
 </dict>

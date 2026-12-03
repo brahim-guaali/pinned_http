@@ -4,7 +4,7 @@ Run on 2026-12-02 with `tool/selftest.sh`, one emulator or simulator at a time, 
 
 **How the attacker's CA was trusted.** Android 7 and later ignore user-installed CAs unless the app opts in, and `dart:io` reads only the system store. So, except on the rooted Android 13 image (mitmproxy as a real **system** CA), the attack cases needed help: the unpinned `dart:io` client was given mitmproxy's CA in its own `SecurityContext`, and Cronet trusted the user store through the example's `debug-overrides`. Those rows show that pinning blocks a CA the app trusts; they do not show a release app trusting a user CA. On iOS, a trusted root in the simulator's keychain is what a CA profile the user installs and trusts becomes.
 
-**Which dart:io behaviour.** The dart:io rows below were run with the pin standing in for normal validation, the behaviour `pinOnly: true` keeps. The default dart:io path (normal validation, then the pin, with the proxy tunnel opened by the package) is covered by the local TLS tests in `test/`, including a `CONNECT` proxy, an untrusted chain with the right key, a trusted chain with another key and a name the certificate does not cover.
+**Which dart:io behaviour.** Rows marked `pinOnly` ran with the pin standing in for normal validation. The row marked *default* ran the default dart:io path: normal validation against the system store, then the pin, with the proxy tunnel opened by the package. Only a CA in the **system** store can pass the first step, so the default path was run on the rooted Android 13 image, where mitmproxy is a system CA; there the attack cases fail on the pin (`PinMismatchException`), not on validation. The local TLS tests in `test/` cover the rest of the default path: a `CONNECT` proxy, an untrusted chain with the right key, a trusted chain with another key, a name the certificate does not cover.
 
 ## What each case does
 
@@ -31,6 +31,7 @@ Run on 2026-12-02 with `tool/selftest.sh`, one emulator or simulator at a time, 
 | Android 16 (API 36), Google Play | dart:io (`pinOnly`) + Cronet (Play Services) | dart:io: added to the unpinned client; Cronet: user CA via `debug-overrides` | 16 / 16, h3 pinned |
 | Android 16 (API 36), no Google Play (as on Huawei) | dart:io (`pinOnly`); Cronet unavailable | added to the unpinned client | 8 / 8 |
 | Android 16 (API 36), no Google Play, Cronet bundled (`cronetHttpNoPlay=true`) | Cronet | user CA via `debug-overrides` | 16 / 16, h3 pinned (`h3, h3, h3`) |
+| Android 13 (API 33), Google APIs, rooted | dart:io (*default*) + Cronet | **system** CA | 16 / 16 ([raw](device-matrix/android-33-google-system-ca-default.txt)) |
 | Android 13 (API 33), Google APIs, rooted | dart:io (`pinOnly`) + Cronet | **system** CA | 16 / 16 |
 | Android 7.0 (API 24), no Google Play | dart:io (`pinOnly`) | added to the unpinned client | 8 / 8 |
 | Android 7.0 (API 24), Cronet bundled | Cronet | none | see below |
@@ -41,14 +42,26 @@ Cronet checks the OS trust store before the pins. Android 7.0 does not ship ISRG
 
 ## Platform pin configs, no package
 
-`tool/native_config.sh` builds plain clients with Android's own Network Security Config. On the rooted Android 13 image, mitmproxy as a system CA:
+`tool/native_config.sh` builds plain clients, no `pinned_http`, with the platform's own pin config.
+
+**Android, Network Security Config `<pin-set>`.** Rooted Android 13 image, mitmproxy as a system CA:
 
 | Network Security Config | `dart:io` through mitmproxy | `cronet_http` through mitmproxy | Both, direct |
 |---|---|---|---|
 | none | intercepted (200) | intercepted (200) | 200 |
 | `<pin-set>` for `httpbin.org` | **intercepted (200)** | **blocked** (`ERR_CERT_AUTHORITY_INVALID`) | 200 |
 
-The platform config pins Cronet with no package, and does not reach `dart:io`.
+The platform config pins Cronet with no package, and does not reach `dart:io`, which uses its own BoringSSL and the system store directly. `ok_http` uses the platform's TLS stack, which applies the Network Security Config; it was not run.
+
+**iOS, `NSPinnedDomains`.** iPhone 18 Pro simulator, iOS 27, mitmproxy's CA as a trusted root, mitmproxy in reverse mode ([raw](device-matrix/ios-27-native-config.txt)):
+
+| `NSPinnedDomains` | `dart:io` through mitmproxy | `cupertino_http` through mitmproxy |
+|---|---|---|
+| none | intercepted (200) | intercepted (200) |
+| host pinned, mitmproxy's key not in the pins | **blocked** (`HandshakeException`) | **blocked** (`NSURLErrorDomain -1200`) |
+| same app, a host that is not pinned | 200 | 200 |
+
+On iOS the platform config pins both stacks: `dart:io` there evaluates the chain with the system's trust evaluation, which applies `NSPinnedDomains`. So an iOS app with pins fixed at build time is covered by `Info.plist` alone.
 
 ## Not covered
 
@@ -56,6 +69,6 @@ The platform config pins Cronet with no package, and does not reach `dart:io`.
 - HarmonyOS NEXT (not Android; Flutter support there is a separate port).
 - Flutter web (`PinnedClient` throws: browsers give no access to certificates).
 
-## After the review fixes
+## Redirects, sessions and errors
 
-The redirect, session and error changes that followed the two reviews were re-run on the iPhone 18 Pro (iOS 27, 6 / 6) and Android 16 with Google Play (16 / 16, h3 pinned), and the URLSession redirect rules were checked against the real network on macOS (`dart test -P network`): a redirect into a host with the wrong pins is blocked, a hop to `http://` on a pinned host is refused, same-origin headers are kept.
+The redirect, session and error rules were run on the iPhone 18 Pro (iOS 27, 6 / 6) and Android 16 with Google Play (16 / 16, h3 pinned), and the URLSession redirect rules were checked against the real network on macOS (`dart test -P network`): a redirect into a host with the wrong pins is blocked, a hop to `http://` on a pinned host is refused, same-origin headers are kept.

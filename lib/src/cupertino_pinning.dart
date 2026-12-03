@@ -30,12 +30,19 @@ http.Client cupertinoPinnedClient(
   PinSet pins, {
   PinCheckCallback? onPinCheck,
   ProtocolCallback? onProtocol,
-}) => _CupertinoPinnedClient(pins, onPinCheck, onProtocol);
+  bool reportOnly = false,
+}) => _CupertinoPinnedClient(pins, onPinCheck, onProtocol, reportOnly);
 
 class _CupertinoPinnedClient extends http.BaseClient {
-  _CupertinoPinnedClient(this._pins, this._onPinCheck, this._onProtocol);
+  _CupertinoPinnedClient(
+    this._pins,
+    this._onPinCheck,
+    this._onProtocol,
+    this._reportOnly,
+  );
 
   final PinSet _pins;
+  final bool _reportOnly;
   final PinCheckCallback? _onPinCheck;
   final ProtocolCallback? _onProtocol;
   final _sessions = <String, http.Client>{};
@@ -106,10 +113,7 @@ class _CupertinoPinnedClient extends http.BaseClient {
         uri: task.currentRequest?.url,
       );
     }
-    if (!trust.evaluate().trusted) {
-      // Let the system reject it with its usual error.
-      return (performDefault, null);
-    }
+    final trusted = trust.evaluate().trusted;
     final presented = <String>[];
     for (final cert in trust.certificateChain) {
       try {
@@ -127,9 +131,14 @@ class _CupertinoPinnedClient extends http.BaseClient {
         matched: matched,
         presentedPins: List.unmodifiable(presented),
         stack: PinStack.urlSession,
+        trusted: trusted,
       ),
     );
-    if (!matched) {
+    if (!trusted) {
+      // Let the system reject it with its usual error.
+      return (performDefault, null);
+    }
+    if (!matched && !_reportOnly) {
       // Throwing cancels the challenge and fails the request with this
       // error (cupertino_http >= 3.2.0).
       throw PinMismatchException(

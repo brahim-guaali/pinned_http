@@ -43,9 +43,16 @@ class IoPinnedClient extends http.BaseClient {
     ProtocolCallback? onProtocol,
     String Function(Uri url)? findProxy,
     bool pinOnly = false,
+    bool reportOnly = false,
     List<String>? extraRootCertificates,
   }) : _onPinCheck = onPinCheck,
-       _onProtocol = onProtocol {
+       _onProtocol = onProtocol,
+       _reportOnly = reportOnly {
+    if (pinOnly && reportOnly) {
+      throw ArgumentError(
+        'pinOnly and reportOnly together would accept any certificate',
+      );
+    }
     final roots = extraRootCertificates ?? const [];
     SecurityContext trust() {
       if (roots.isEmpty) return SecurityContext.defaultContext;
@@ -58,13 +65,13 @@ class IoPinnedClient extends http.BaseClient {
 
     final HttpClient pinned;
     if (pinOnly) {
-      pinned = HttpClient(context: SecurityContext(withTrustedRoots: false))
+      pinned = _sdkHttpClient(SecurityContext(withTrustedRoots: false))
         ..badCertificateCallback = _check;
       if (findProxy != null) pinned.findProxy = findProxy;
     } else {
       final context = trust();
       final choose = findProxy ?? HttpClient.findProxyFromEnvironment;
-      pinned = HttpClient()
+      pinned = _sdkHttpClient(null)
         // Proxies are handled in the factory (see io_connect.dart):
         // HttpClient's own CONNECT tunnel would skip the pin check.
         ..findProxy = ((_) => 'DIRECT')
@@ -77,6 +84,7 @@ class IoPinnedClient extends http.BaseClient {
             context: context,
             proxies: parseProxySpec(choose(uri)),
             verify: (leaf) => _verifyTrusted(leaf, uri.host, uri.port),
+            onUntrusted: (leaf) => _reportUntrusted(leaf, uri.host, uri.port),
             onCancelable: (c) {
               cancel = c;
               if (cancelled) c();
@@ -88,7 +96,7 @@ class IoPinnedClient extends http.BaseClient {
           });
         };
     }
-    final plain = HttpClient(context: roots.isEmpty ? null : trust());
+    final plain = _sdkHttpClient(roots.isEmpty ? null : trust());
     if (findProxy != null) plain.findProxy = findProxy;
     _pinned = IOClient(pinned);
     _plain = IOClient(plain);
@@ -115,7 +123,7 @@ class IoPinnedClient extends http.BaseClient {
         stack: PinStack.dartIo,
       ),
     );
-    if (!matched) {
+    if (!matched && !_reportOnly) {
       throw PinMismatchException(
         host: host,
         presentedPins: List.unmodifiable(presented),
@@ -124,7 +132,32 @@ class IoPinnedClient extends http.BaseClient {
     }
   }
 
+  /// Reports a pinned host whose chain failed normal validation; the
+  /// handshake fails on that.
+  void _reportUntrusted(X509Certificate leaf, String host, int port) {
+    final presented = <String>[];
+    var matched = false;
+    try {
+      presented.add(spkiPinOfCertificate(leaf.der));
+      matched = _pins.forHost(host)?.contains(presented.first) ?? false;
+    } on FormatException {
+      matched = false;
+    }
+    reportPinCheck(
+      _onPinCheck,
+      PinCheck(
+        host: host,
+        port: port,
+        matched: matched,
+        presentedPins: List.unmodifiable(presented),
+        stack: PinStack.dartIo,
+        trusted: false,
+      ),
+    );
+  }
+
   final PinSet _pins;
+  final bool _reportOnly;
   final PinCheckCallback? _onPinCheck;
   final ProtocolCallback? _onProtocol;
   late final IOClient _pinned;
@@ -278,6 +311,17 @@ class IoPinnedClient extends http.BaseClient {
     _plain.close();
   }
 }
+
+/// The SDK's own [HttpClient], whatever `HttpOverrides` the app installed:
+/// an override that wraps the client could drop `connectionFactory` and,
+/// with it, the pin check.
+HttpClient _sdkHttpClient(SecurityContext? context) =>
+    HttpOverrides.runWithHttpOverrides(
+      () => HttpClient(context: context),
+      _SdkHttpOverrides(),
+    );
+
+class _SdkHttpOverrides extends HttpOverrides {}
 
 /// One hop of a request: its own URL and method, the caller's body stream
 /// (first hop only) and abort trigger.

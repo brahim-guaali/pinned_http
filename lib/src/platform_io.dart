@@ -21,6 +21,7 @@ http.Client createPinnedClient(
   required bool forceDartIo,
   bool preferHttp3 = true,
   bool pinOnly = false,
+  bool reportOnly = false,
   List<String>? extraRootCertificates,
 }) {
   if (defaultStack(forceDartIo: forceDartIo) == PinStack.urlSession) {
@@ -29,6 +30,7 @@ http.Client createPinnedClient(
       pins,
       onPinCheck: onPinCheck,
       onProtocol: onProtocol,
+      reportOnly: reportOnly,
     );
   }
   return IoPinnedClient(
@@ -37,6 +39,7 @@ http.Client createPinnedClient(
     onProtocol: onProtocol,
     findProxy: findProxy,
     pinOnly: pinOnly,
+    reportOnly: reportOnly,
     extraRootCertificates: extraRootCertificates,
   );
 }

@@ -114,4 +114,31 @@ void main() {
       expect(checks.where((c) => c.host == 'httpbin.org'), isNotEmpty);
     },
   );
+
+  test(
+    'URLSession reportOnly: a mismatch is reported and let through',
+    () async {
+      final checks = <PinCheck>[];
+      final client = PinnedClient(
+        pins: {
+          host: [unknownPin, expectedPins['backup-rsa']!],
+        },
+        onPinCheck: checks.add,
+        reportOnly: true,
+      );
+      try {
+        final r = await client.get(Uri.https(host, '/'));
+        expect(r.statusCode, lessThan(500));
+      } on ClientException catch (e) {
+        if (e is PinMismatchException) rethrow;
+        markTestSkipped('offline: $e');
+        return;
+      } finally {
+        client.close();
+      }
+      expect(checks, isNotEmpty);
+      expect(checks.first.matched, isFalse);
+      expect(checks.first.trusted, isTrue);
+    },
+  );
 }
