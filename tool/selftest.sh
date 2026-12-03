@@ -25,6 +25,11 @@ H3_LEAF=$(echo "$h3pins" | awk '/^leaf/{print $2}')
 H3_INTER=$(echo "$h3pins" | awk '/^ca 1/{print $3}')
 CA=$(base64 < ~/.mitmproxy/mitmproxy-ca-cert.pem | tr -d '\n')
 DEFINES="--dart-define=LEAF=$LEAF --dart-define=INTER=$INTER --dart-define=BACKUP=$BACKUP --dart-define=REVERSE_URL=https://localhost:8443/get --dart-define=H3_URL=https://$H3_HOST/ --dart-define=H3_LEAF=$H3_LEAF --dart-define=H3_INTER=$H3_INTER"
+# EXTRA_ROOT=path/to/root.pem: trusted by the pinned clients as
+# extraRootCertificates (Android 7.0 needs ISRG Root X1 for httpbin.org).
+if [ -n "$EXTRA_ROOT" ]; then
+  DEFINES="$DEFINES --dart-define=EXTRA_ROOT_B64=$(base64 < "$EXTRA_ROOT" | tr -d '\n')"
+fi
 if [ "$PLATFORM" = android ]; then
   adb reverse tcp:8443 tcp:8443
   DEFINES="$DEFINES --dart-define=PROXY=10.0.2.2:8080 --dart-define=TRUST_CA_B64=$CA"

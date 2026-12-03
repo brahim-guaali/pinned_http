@@ -152,6 +152,8 @@ For a private CA, pass its certificate: the chain and host name are still checke
 PinnedClient(pins: pins, extraRootCertificates: [privateCaPem]);
 ```
 
+The same applies when the device's own store is missing a root: Android 7.0 and 7.1 lack ISRG Root X1, which Let's Encrypt certificates chain to, so a pinned Let's Encrypt server fails normal validation there even with the right pin. Pass [ISRG Root X1](https://letsencrypt.org/certs/isrgrootx1.pem) in `extraRootCertificates` (tested on Android 7.0, [device matrix](docs/device-matrix.md)).
+
 For a self-signed server, `pinOnly: true` accepts a pinned leaf key **instead of** normal validation: only the key and the dates are checked, not the host name or a chain. Your keys, including the offline backup, then become as sensitive as a certificate authority's. Both settings apply to the dart:io path; on iOS and macOS the system's validation always runs.
 
 To run the dart:io path on a Mac (in tests, or to reproduce Android behavior), pass `forceDartIo: true`.

@@ -1,0 +1,9 @@
+SELFTEST platform android default stack dart:io
+SELFTEST OK   1a unpinned via mitm (reverse): expected PASS, got PASS 200
+SELFTEST OK   1b pinned via mitm (reverse): expected BLOCKED, got BLOCKED by validation HandshakeException: Handshake error in client (OS Error: 
+SELFTEST OK   1c unpinned via mitm (proxy): expected PASS, got PASS 200
+SELFTEST OK   1d pinned via mitm (proxy): expected BLOCKED, got BLOCKED by validation HandshakeException: Handshake error in client (OS Error: 
+SELFTEST FAIL 2a pinned direct, current pin: expected PASS, got BLOCKED by validation HandshakeException: Handshake error in client (OS Error: 
+SELFTEST FAIL 2b pinned direct, only backup slot matches: expected PASS, got BLOCKED by validation HandshakeException: Handshake error in client (OS Error: 
+SELFTEST OK   2c pinned direct, no pin matches: expected BLOCKED, got BLOCKED by validation HandshakeException: Handshake error in client (OS Error: 
+SELFTEST OK   2d intermediate pin only: expected BLOCKED, got BLOCKED by validation HandshakeException: Handshake error in client (OS Error: 

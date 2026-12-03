@@ -22,6 +22,9 @@ const _leaf = String.fromEnvironment('LEAF');
 const _inter = String.fromEnvironment('INTER');
 const _backup = String.fromEnvironment('BACKUP');
 const _trustCa = String.fromEnvironment('TRUST_CA_B64');
+// A root PEM for the pinned clients' extraRootCertificates (Android 7.0
+// lacks ISRG Root X1), base64.
+const _extraRoot = String.fromEnvironment('EXTRA_ROOT_B64');
 // A host that offers HTTP/3, with its pins computed at run time.
 const _h3Url = String.fromEnvironment(
   'H3_URL',
@@ -57,6 +60,9 @@ Future<String> _get(http.Client c, String url) async {
     return 'PASS ${r.statusCode}';
   } on PinMismatchException catch (e) {
     return 'BLOCKED pin mismatch ${e.presentedPins}';
+  } on HandshakeException catch (e) {
+    // Normal validation refused the chain before the pin was looked at.
+    return 'BLOCKED by validation ${e.toString().split('\n').first}';
   } on Object catch (e) {
     return 'ERROR ${e.runtimeType} ${e.toString().split('\n').first}';
   } finally {
@@ -91,6 +97,9 @@ Future<void> _run() async {
     onPinCheck: checks.add,
     findProxy: proxy == null ? null : (_) => 'PROXY $proxy',
     forceDartIo: io,
+    extraRootCertificates: _extraRoot.isEmpty
+        ? null
+        : [utf8.decode(base64.decode(_extraRoot))],
   );
 
   if (_reverseUrl.isNotEmpty) {
