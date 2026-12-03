@@ -217,10 +217,7 @@ class PinCheck {
 /// in logging code cannot break requests.
 ///
 /// It runs once per check: on dart:io, once per new connection; on
-/// `URLSession`, once per trust challenge. With `pinOnly` on dart:io it can
-/// run more than once for one handshake, once per verification error (for
-/// example an unknown issuer and a name mismatch); every call checks the
-/// same certificate and reaches the same result.
+/// `URLSession`, once per trust challenge.
 typedef PinCheckCallback = void Function(PinCheck check);
 
 /// Calls [callback] with [check], ignoring anything it throws.

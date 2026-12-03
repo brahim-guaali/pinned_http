@@ -17,7 +17,11 @@ pin-instead-of-validation behaviour.
 * dart:io path: the `HttpClient`s are the SDK's own, whatever `HttpOverrides`
   the app installed, so an override cannot drop the pin check.
 * `pinOnly`: accept a pinned leaf key instead of normal validation (key and
-  dates only), for servers without a publicly trusted certificate.
+  dates only), for servers without a publicly trusted certificate. Checked
+  on the same path as the default (once per connection, proxies through the
+  package's tunnel), so each failed request gets its own error.
+* `connectionTimeout` (dart:io path): how long opening a connection may take,
+  TCP, proxy tunnel and TLS handshake together.
 * `extraRootCertificates`: PEM roots trusted on the dart:io path in addition
   to the system's, for a private CA.
 * `expires` (`PinnedClient`, `PinSet`): when the pins stop applying; every

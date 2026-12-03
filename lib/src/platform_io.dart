@@ -23,6 +23,7 @@ http.Client createPinnedClient(
   bool pinOnly = false,
   bool reportOnly = false,
   List<String>? extraRootCertificates,
+  Duration? connectionTimeout,
 }) {
   if (defaultStack(forceDartIo: forceDartIo) == PinStack.urlSession) {
     // preferHttp3 has no effect here: see cupertinoPinnedClient.
@@ -41,5 +42,6 @@ http.Client createPinnedClient(
     pinOnly: pinOnly,
     reportOnly: reportOnly,
     extraRootCertificates: extraRootCertificates,
+    connectionTimeout: connectionTimeout,
   );
 }

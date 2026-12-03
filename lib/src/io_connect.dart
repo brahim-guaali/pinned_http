@@ -70,11 +70,14 @@ Future<SecureSocket> connectVerified(
   required void Function(void Function() cancel) onCancelable,
   void Function(X509Certificate leaf)? onUntrusted,
   Duration tunnelTimeout = defaultTunnelTimeout,
+  bool skipValidation = false,
 }) async {
-  // Called by BoringSSL once per verification error; the connection fails
-  // either way (false), this only lets the caller see the certificate.
+  // Called by BoringSSL once per verification error. Normally the connection
+  // fails (false) and this only lets the caller see the certificate; with
+  // [skipValidation] the handshake goes on and [verify] alone decides.
   var reported = false;
   bool untrusted(X509Certificate leaf) {
+    if (skipValidation) return true;
     if (!reported) {
       reported = true;
       onUntrusted?.call(leaf);

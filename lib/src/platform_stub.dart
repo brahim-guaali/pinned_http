@@ -16,6 +16,7 @@ http.Client createPinnedClient(
   bool preferHttp3 = true,
   bool pinOnly = false,
   bool reportOnly = false,
+  Duration? connectionTimeout,
   List<String>? extraRootCertificates,
 }) => throw UnsupportedError(
   'pinned_http does not support the web: browsers do not let pages pin '

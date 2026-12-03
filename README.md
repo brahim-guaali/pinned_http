@@ -26,7 +26,9 @@ If you must pin, look at what your app actually sends requests with:
 | `cronet_http` (Android) | Network Security Config [`<pin-set>`](https://developer.android.com/privacy-and-security/security-config#CertificatePinning) | No. Tested: with a `<pin-set>`, an intercepting proxy whose CA is in the **system** store is blocked; [see below](#tested-what-the-platform-configs-cover). |
 | `ok_http` (Android) | Network Security Config `<pin-set>` | No: OkHttp uses the same platform trust manager (not tested here). |
 | `cupertino_http`, and `dart:io` on iOS | [`NSPinnedDomains`](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains) in `Info.plist` | No, if the pins can be fixed at build time. Tested: it blocked both `cupertino_http` and a plain `dart:io` `IOClient` ([see below](#tested-what-the-platform-configs-cover)). |
-| **`dart:io`**: `package:http`'s default `IOClient`, dio's default adapter, on Android, Linux and Windows | **None.** Network Security Config does not reach `dart:io` ([flutter#96722](https://github.com/flutter/flutter/issues/96722); tested below), and there is no SPKI pinning in `SecurityContext` ([dart-lang/sdk#35981](https://github.com/dart-lang/sdk/issues/35981), open since 2019) | **Yes.** This is the gap `pinned_http` fills. |
+| **`dart:io`**: `package:http`'s default `IOClient`, dio's default adapter, on Android, Linux and Windows | **None.** Network Security Config does not reach `dart:io` ([flutter#96722](https://github.com/flutter/flutter/issues/96722); tested below), and there is no SPKI pinning in `SecurityContext` ([dart-lang/sdk#35981](https://github.com/dart-lang/sdk/issues/35981), open since 2019) | **Yes**, or move the app's requests to `cronet_http` with a `<pin-set>`. This is the gap `pinned_http` fills: pinning while staying on `dart:io`. |
+
+dio is not covered yet: it sends through its own adapters, not an `http.Client` ([cfug/dio#2418](https://github.com/cfug/dio/issues/2418) tracks pinning there).
 
 `pinned_http` also helps when you want **one pin list in Dart for every platform**, reports of every check (`onPinCheck`), or pins you can change at run time (build a new `PinnedClient` from a config you fetch), which the XML and `Info.plist` configs can't do.
 
@@ -279,7 +281,7 @@ Use Android's own Network Security Config `<pin-set>` with `cronet_http` or `ok_
 Found by independent reviews and the [device matrix](docs/device-matrix.md). Help is welcome on any of them.
 
 - **No remote pin updates built in.** To change pins remotely, fetch your pin config (over a channel you trust), build a new `PinnedClient` and swap it in. `expires` caps the damage of a lost key in the meantime.
-- **Settings a real app may need are not exposed yet:** timeouts and connection limits on dart:io (no connect timeout: the operating system's applies), user agent, client certificates (mTLS), iOS background sessions. Set per-request timeouts with `.timeout()` meanwhile.
+- **Settings a real app may need are not exposed yet:** connection limits and idle timeouts on dart:io, user agent, client certificates (mTLS), iOS background sessions. `connectionTimeout` limits how long a dart:io connection may take to open; set whole-request timeouts with `.timeout()`.
 - **iOS runs the system trust check in the challenge callback**, on the Dart thread. Measure it on a device if you send many first requests at once.
 - **What a mismatch reports differs by stack.** A certificate the system does not trust (a captive portal, a TLS-inspecting proxy whose CA is not installed) fails normal validation first on both stacks, with the platform's usual error. `PinMismatchException.presentedPins` holds the whole chain on iOS and the leaf on dart:io.
 - **The CLI reads one certificate.** A server with both RSA and ECDSA certificates may show your app the other key: pin from your key files.

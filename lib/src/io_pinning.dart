@@ -20,10 +20,11 @@ import 'spki.dart';
 ///   The pin is checked on that socket before `HttpClient` writes a byte to
 ///   it. A proxy from `findProxy` is reached with a `CONNECT` tunnel opened
 ///   here, so a proxied connection gets the same two checks.
-/// * With `pinOnly`, the client trusts no certificate authority and accepts
-///   a connection when the leaf's SPKI matches a pin and the leaf is within
-///   its validity dates (`badCertificateCallback`). For servers without a
-///   publicly trusted certificate. The host name is not compared.
+/// * With `pinOnly`, the handshake trusts no certificate authority, and the
+///   connection is kept when the leaf's SPKI matches a pin and the leaf is
+///   within its validity dates, checked the same way before a byte is
+///   written. For servers without a publicly trusted certificate. The host
+///   name is not compared.
 ///
 /// Requests to hosts that are not pinned go through a normal [HttpClient]
 /// with the system's trust store.
@@ -45,6 +46,7 @@ class IoPinnedClient extends http.BaseClient {
     bool pinOnly = false,
     bool reportOnly = false,
     List<String>? extraRootCertificates,
+    Duration? connectionTimeout,
   }) : _onPinCheck = onPinCheck,
        _onProtocol = onProtocol,
        _reportOnly = reportOnly {
@@ -63,40 +65,55 @@ class IoPinnedClient extends http.BaseClient {
       return ctx;
     }
 
-    final HttpClient pinned;
-    if (pinOnly) {
-      pinned = _sdkHttpClient(SecurityContext(withTrustedRoots: false))
-        ..badCertificateCallback = _check;
-      if (findProxy != null) pinned.findProxy = findProxy;
-    } else {
-      final context = trust();
-      final choose = findProxy ?? HttpClient.findProxyFromEnvironment;
-      pinned = _sdkHttpClient(null)
-        // Proxies are handled in the factory (see io_connect.dart):
-        // HttpClient's own CONNECT tunnel would skip the pin check.
-        ..findProxy = ((_) => 'DIRECT')
-        ..connectionFactory = (uri, _, _) async {
-          void Function()? cancel;
-          var cancelled = false;
-          final socket = connectVerified(
-            uri.host,
-            uri.port,
-            context: context,
-            proxies: parseProxySpec(choose(uri)),
-            verify: (leaf) => _verifyTrusted(leaf, uri.host, uri.port),
-            onUntrusted: (leaf) => _reportUntrusted(leaf, uri.host, uri.port),
-            onCancelable: (c) {
-              cancel = c;
-              if (cancelled) c();
-            },
-          );
-          return ConnectionTask.fromSocket(socket, () {
-            cancelled = true;
-            cancel?.call();
-          });
-        };
-    }
-    final plain = _sdkHttpClient(roots.isEmpty ? null : trust());
+    final context = pinOnly
+        ? SecurityContext(withTrustedRoots: false)
+        : trust();
+    final choose = findProxy ?? HttpClient.findProxyFromEnvironment;
+    final pinned = _sdkHttpClient(null)
+      // Proxies are handled in the factory (see io_connect.dart):
+      // HttpClient's own CONNECT tunnel would skip the pin check.
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionFactory = (uri, _, _) async {
+        void Function()? cancel;
+        var cancelled = false;
+        final socket = connectVerified(
+          uri.host,
+          uri.port,
+          context: context,
+          proxies: parseProxySpec(choose(uri)),
+          skipValidation: pinOnly,
+          verify: (leaf) => pinOnly
+              ? _verifyPinOnly(leaf, uri.host, uri.port)
+              : _verifyTrusted(leaf, uri.host, uri.port),
+          onUntrusted: (leaf) => _reportUntrusted(leaf, uri.host, uri.port),
+          onCancelable: (c) {
+            cancel = c;
+            if (cancelled) c();
+          },
+        );
+        void cancelAll() {
+          cancelled = true;
+          cancel?.call();
+        }
+
+        return ConnectionTask.fromSocket(
+          connectionTimeout == null
+              ? socket
+              : socket.timeout(
+                  connectionTimeout,
+                  onTimeout: () {
+                    cancelAll();
+                    throw SocketException(
+                      'Connection to ${uri.host}:${uri.port} timed out '
+                      'after ${connectionTimeout.inMilliseconds} ms',
+                    );
+                  },
+                ),
+          cancelAll,
+        );
+      };
+    final plain = _sdkHttpClient(roots.isEmpty ? null : trust())
+      ..connectionTimeout = connectionTimeout;
     if (findProxy != null) plain.findProxy = findProxy;
     _pinned = IOClient(pinned);
     _plain = IOClient(plain);
@@ -163,41 +180,45 @@ class IoPinnedClient extends http.BaseClient {
   late final IOClient _pinned;
   late final IOClient _plain;
 
-  /// The latest failed check per host: when it happened, the pins
-  /// presented, and whether the key matched (so only the dates failed). A
-  /// failed request to that host that started before it failed this check.
-  final _mismatches = <String, (DateTime, List<String>, bool)>{};
-
-  bool _check(X509Certificate cert, String host, int port) {
+  /// The `pinOnly` check, with no normal validation: the leaf's key must
+  /// match a pin and the leaf must be within its dates. The host name is not
+  /// compared.
+  void _verifyPinOnly(X509Certificate leaf, String host, int port) {
     final presented = <String>[];
     var keyMatched = false;
-    var matched = false;
     try {
-      presented.add(spkiPinOfCertificate(cert.der));
-      final pins = _pins.forHost(host);
-      final now = DateTime.now();
-      keyMatched = pins != null && pins.contains(presented.first);
-      matched =
-          keyMatched &&
-          !now.isBefore(cert.startValidity) &&
-          !now.isAfter(cert.endValidity);
+      presented.add(spkiPinOfCertificate(leaf.der));
+      keyMatched = _pins.forHost(host)?.contains(presented.first) ?? false;
     } on FormatException {
-      matched = false;
+      keyMatched = false;
     }
-    if (!matched) {
-      _mismatches[host.toLowerCase()] = (DateTime.now(), presented, keyMatched);
-    }
+    final now = DateTime.now();
+    final inDates =
+        !now.isBefore(leaf.startValidity) && !now.isAfter(leaf.endValidity);
     reportPinCheck(
       _onPinCheck,
       PinCheck(
         host: host,
         port: port,
-        matched: matched,
+        matched: keyMatched && inDates,
         presentedPins: List.unmodifiable(presented),
         stack: PinStack.dartIo,
       ),
     );
-    return matched;
+    if (!keyMatched) {
+      throw PinMismatchException(
+        host: host,
+        presentedPins: List.unmodifiable(presented),
+        uri: Uri(scheme: 'https', host: host, port: port),
+      );
+    }
+    if (!inDates) {
+      // The key is pinned; the certificate is out of its dates. That is not
+      // a pin mismatch: report it as a plain client would.
+      throw HandshakeException(
+        'Certificate for $host is expired or not yet valid',
+      );
+    }
   }
 
   @override
@@ -236,25 +257,14 @@ class IoPinnedClient extends http.BaseClient {
       }
       await response.stream.drain<void>();
       _report(url);
-      if (hops >= request.maxRedirects) {
-        throw http.ClientException('Redirect limit exceeded', request.url);
-      }
-      final target = url.resolve(location!);
-      if (target.isScheme('http') && _pins.isPinned(target.host)) {
-        throw http.ClientException(
-          'Redirect to a pinned host over plain http',
-          target,
-        );
-      }
-      if (!sameOrigin(url, target)) {
-        // Credentials stay with the origin they were sent to, as HttpClient
-        // and browsers do.
-        headers.removeWhere(
-          (k, _) => credentialHeaders.contains(k.toLowerCase()),
-        );
-      }
-      // The next hop is a GET or HEAD without a body.
-      headers.removeWhere((k, _) => _bodyHeaders.contains(k.toLowerCase()));
+      final target = redirectTarget(
+        request: request,
+        pins: _pins,
+        hops: hops,
+        from: url,
+        location: location!,
+        headers: headers,
+      );
       method = next;
       url = target;
       body = null;
@@ -262,47 +272,17 @@ class IoPinnedClient extends http.BaseClient {
     }
   }
 
-  static const _bodyHeaders = {
-    'content-type',
-    'content-length',
-    'content-encoding',
-    'transfer-encoding',
-  };
-
   void _report(Uri url) => reportProtocol(
     _onProtocol,
     ProtocolReport(url: url, protocol: 'http/1.1', stack: PinStack.dartIo),
   );
 
-  Future<IOStreamedResponse> _sendOne(_Hop request) async {
-    final host = request.url.host.toLowerCase();
+  Future<IOStreamedResponse> _sendOne(_Hop request) {
+    final host = request.url.host;
     if (!request.url.isScheme('https') || !_pins.isPinned(host)) {
       return _plain.send(request);
     }
-    final started = DateTime.now();
-    try {
-      return await _pinned.send(request);
-    } on TlsException {
-      // IOClient passes HandshakeException through unwrapped. Only a TLS
-      // error can be a pin failure: a timeout or reset on another request
-      // to the same host keeps its own error.
-      final failure = _mismatches[host];
-      if (failure != null && !failure.$1.isBefore(started)) {
-        if (failure.$3) {
-          // The key is pinned; the certificate is out of its dates. That is
-          // not a pin mismatch: report it as a plain client would.
-          throw HandshakeException(
-            'Certificate for $host is expired or not yet valid',
-          );
-        }
-        throw PinMismatchException(
-          host: host,
-          presentedPins: failure.$2,
-          uri: request.url,
-        );
-      }
-      rethrow;
-    }
+    return _pinned.send(request);
   }
 
   @override

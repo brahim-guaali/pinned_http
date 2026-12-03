@@ -66,6 +66,10 @@ class PinnedClient extends http.BaseClient {
   ///   `onPinCheck`, but let mismatches through. Normal validation still
   ///   applies. For rolling pinning out: ship it reporting, read the reports,
   ///   then enforce.
+  /// * `connectionTimeout` (dart:io path only): how long opening a
+  ///   connection may take, TCP, proxy tunnel and TLS handshake together.
+  ///   Without it, the operating system's TCP timeout applies. On iOS and
+  ///   macOS, `URLSession`'s own timeouts apply.
   PinnedClient({
     required Map<String, List<String>> pins,
     PinCheckCallback? onPinCheck,
@@ -77,6 +81,7 @@ class PinnedClient extends http.BaseClient {
     List<String>? extraRootCertificates,
     DateTime? expires,
     bool reportOnly = false,
+    Duration? connectionTimeout,
   }) : this._(
          PinSet(pins, expires: expires),
          onPinCheck,
@@ -87,6 +92,7 @@ class PinnedClient extends http.BaseClient {
          pinOnly,
          extraRootCertificates,
          reportOnly,
+         connectionTimeout,
        );
 
   PinnedClient._(
@@ -99,6 +105,7 @@ class PinnedClient extends http.BaseClient {
     bool pinOnly,
     List<String>? extraRootCertificates,
     bool reportOnly,
+    Duration? connectionTimeout,
   ) : stack = defaultStack(forceDartIo: forceDartIo),
       _inner = createPinnedClient(
         pins,
@@ -110,6 +117,7 @@ class PinnedClient extends http.BaseClient {
         pinOnly: pinOnly,
         reportOnly: reportOnly,
         extraRootCertificates: extraRootCertificates,
+        connectionTimeout: connectionTimeout,
       );
 
   PinnedClient._fromStack(this.pins, this._inner, this.stack);

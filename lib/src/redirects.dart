@@ -55,30 +55,52 @@ Future<http.StreamedResponse> sendFollowingRedirects(
     }
     await response.stream.drain<void>();
     onHop?.call(url, response);
-    if (hops >= request.maxRedirects) {
-      throw http.ClientException('Redirect limit exceeded', request.url);
-    }
-    final target = url.resolve(location!);
-    if (target.isScheme('http') && pins.isPinned(target.host)) {
-      throw http.ClientException(
-        'Redirect to a pinned host over plain http',
-        target,
-      );
-    }
-    if (!sameOrigin(url, target)) {
-      // Credentials stay with the origin they were sent to, as HttpClient
-      // and browsers do.
-      headers.removeWhere(
-        (k, _) => credentialHeaders.contains(k.toLowerCase()),
-      );
-    }
-    // The next hop is a GET or HEAD without a body.
-    headers.removeWhere((k, _) => _bodyHeaders.contains(k.toLowerCase()));
+    final target = redirectTarget(
+      request: request,
+      pins: pins,
+      hops: hops,
+      from: url,
+      location: location!,
+      headers: headers,
+    );
     method = next;
     url = target;
     body = null;
     contentLength = null;
   }
+}
+
+/// The rules every stack applies to a redirect it follows from [from] to
+/// [location] (already allowed by [redirectMethod]): throws a
+/// [http.ClientException] past `request.maxRedirects` hops or for a hop to
+/// `http://` on a pinned host; removes from [headers] the credentials when
+/// the hop leaves the origin, and the body headers (the next hop is a `GET`
+/// or `HEAD` without a body). Returns the next URL.
+Uri redirectTarget({
+  required http.BaseRequest request,
+  required PinSet pins,
+  required int hops,
+  required Uri from,
+  required String location,
+  required Map<String, String> headers,
+}) {
+  if (hops >= request.maxRedirects) {
+    throw http.ClientException('Redirect limit exceeded', request.url);
+  }
+  final target = from.resolve(location);
+  if (target.isScheme('http') && pins.isPinned(target.host)) {
+    throw http.ClientException(
+      'Redirect to a pinned host over plain http',
+      target,
+    );
+  }
+  if (!sameOrigin(from, target)) {
+    // Credentials stay with the origin they were sent to, as HttpClient
+    // and browsers do.
+    headers.removeWhere((k, _) => credentialHeaders.contains(k.toLowerCase()));
+  }
+  headers.removeWhere((k, _) => _bodyHeaders.contains(k.toLowerCase()));
+  return target;
 }
 
 /// Headers dropped when a redirect leaves the origin.

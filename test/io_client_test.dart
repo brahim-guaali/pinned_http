@@ -130,15 +130,31 @@ void suite(bool pinOnly) {
         url = Uri.parse('https://localhost:${server.port}/');
         final c = client([expectedPins['other-ec']!, backup]);
         expect((await c.get(url)).body, 'ok');
-        // BoringSSL (Linux, Windows, Android) calls the callback once per
-        // verification error, so the name mismatch adds a call; each sees
-        // the same leaf and the same URL host.
-        expect(checks, isNotEmpty);
-        expect(checks.map((c) => c.host), everyElement('localhost'));
-        expect(checks.map((c) => c.matched), everyElement(isTrue));
+        expect(checks.single.host, 'localhost');
+        expect(checks.single.matched, isTrue);
         c.close();
       },
     );
+
+    test('pinOnly through a CONNECT proxy: checked, and blocked on a '
+        'mismatch', () async {
+      final proxy = await connectProxy();
+      PinnedClient via(List<String> pins) => PinnedClient(
+        pins: {'localhost': pins},
+        forceDartIo: true,
+        pinOnly: true,
+        onPinCheck: checks.add,
+        findProxy: (_) => 'PROXY localhost:${proxy.port}',
+      );
+      final ok = via([leaf, backup]);
+      expect((await ok.get(url)).body, 'ok');
+      expect(checks.single.matched, isTrue);
+      final bad = via([unknownPin, backup]);
+      await expectLater(bad.get(url), throwsA(isA<PinMismatchException>()));
+      ok.close();
+      bad.close();
+      await proxy.close();
+    });
   } else {
     test('a pinned key does not stand in for normal validation', () async {
       // The right key in a self-signed certificate: the chain is not
@@ -304,6 +320,32 @@ void suite(bool pinOnly) {
       }, overrides);
       expect(overrides.created, 0);
     });
+
+    test(
+      'connectionTimeout limits a connection that never completes',
+      () async {
+        final silent = await ServerSocket.bind('127.0.0.1', 0);
+        final held = <Socket>[];
+        silent.listen(held.add);
+        final c = PinnedClient(
+          pins: {
+            'localhost': [leaf, backup],
+          },
+          forceDartIo: true,
+          extraRootCertificates: roots,
+          findProxy: (_) => 'PROXY 127.0.0.1:${silent.port}',
+          connectionTimeout: const Duration(milliseconds: 300),
+        );
+        final watch = Stopwatch()..start();
+        await expectLater(c.get(url), throwsA(isA<http.ClientException>()));
+        expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+        c.close();
+        for (final s in held) {
+          s.destroy();
+        }
+        await silent.close();
+      },
+    );
 
     test('a proxy that never answers CONNECT times out', () async {
       final silent = await ServerSocket.bind('127.0.0.1', 0);
@@ -542,7 +584,7 @@ void suite(bool pinOnly) {
 /// to the stream.
 Future<ConnectProxy> connectProxy() async {
   final server = await ServerSocket.bind('localhost', 0);
-  final targets = StreamController<String>();
+  final targets = StreamController<String>.broadcast();
   server.listen((client) {
     final buffered = <int>[];
     late StreamSubscription<List<int>> sub;
