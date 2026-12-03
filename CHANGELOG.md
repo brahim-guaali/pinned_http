@@ -1,3 +1,12 @@
+## 0.3.1
+
+* Documentation only: the README states plainly that pinned_http is a
+  proposal not yet validated by others, and lists results from three phones
+  (Pixel 7 Pro on Android 17, Galaxy S10+ on Android 11, iPhone 14 Pro Max)
+  next to the emulator and simulator runs.
+* `tool/selftest.sh` takes `PROXY_ADDR`, for a phone reached over
+  `adb reverse`.
+
 ## 0.3.0
 
 **Breaking.** Migrating from 0.2:
